@@ -1017,17 +1017,21 @@
     for (const ln of lines) { const m = ln.match(/^\s*\/\/\s*@meta\s*(\{.*\})\s*$/); if (m && !meta) { try { meta = JSON.parse(m[1]); } catch (e) { try { meta = JSON.parse(m[1].replace(/,\s*([}\]])/g, '$1')); } catch (e2) {} } continue; } body.push(ln); }
     return { meta, code: body.join('\n').trim() };
   }
+  /* The longest piece of half-written code that can run: everything up to the last finished statement (a ';' outside a for(...) header, or the
+     end of a line), with whatever is still open closed after it. So parts appear a statement at a time, as soon as each has been written,
+     also when the model puts several statements, or a whole loop, on one line. */
   function autoClose(code) {
-    const cut = code.lastIndexOf('\n'); if (cut < 0) return null; const s = code.slice(0, cut), st = []; let i = 0, q = null;
+    const s = code, st = []; let i = 0, q = null, cut = -1, open = '';
     while (i < s.length) { const c = s[i], d = s[i + 1];
       if (q) { if (c === '\\') { i += 2; continue; } if (c === q) q = null; i++; continue; }
-      if (c === '/' && d === '/') { const e = s.indexOf('\n', i); i = e < 0 ? s.length : e; continue; }
-      if (c === '/' && d === '*') { const e = s.indexOf('*/', i + 2); i = e < 0 ? s.length : e + 2; continue; }
+      if (c === '/' && d === '/') { const e = s.indexOf('\n', i); if (e < 0) break; i = e; continue; }
+      if (c === '/' && d === '*') { const e = s.indexOf('*/', i + 2); if (e < 0) break; i = e + 2; continue; }
       if (c === '"' || c === "'" || c === '`') { q = c; i++; continue; }
       if (c === '(' || c === '[' || c === '{') st.push(c); else if (c === ')' || c === ']' || c === '}') st.pop();
+      else if (c === '\n' || (c === ';' && st[st.length - 1] !== '(')) { cut = c === ';' ? i + 1 : i; open = st.join(''); }
       i++; }
-    if (q) return null;
-    return s + '\n' + st.reverse().map((c) => (c === '(' ? ')' : c === '[' ? ']' : '}')).join('');
+    if (cut < 0) return null;
+    return s.slice(0, cut) + '\n' + open.split('').reverse().map((c) => (c === '(' ? ')' : c === '[' ? ']' : '}')).join('');
   }
   function defaultsOf(meta) { const m = YX.normMeta(meta || {}), p = {}; for (const k in m.params) p[k] = m.params[k].d; return p; }
   const countParts = (n) => { let c = 0; const walk = (x) => { if (!x) return; if (x.ch) for (const k of x.ch) walk(k); else c++; }; walk(n); return c; };
@@ -1048,11 +1052,11 @@
   }
   const workText = (job, n) => T('重造中 · ', 'Rebuilding · ') + job.label + (n ? T(' · 已写出 ' + n + ' 个零件', ' · ' + n + ' parts so far') : '');
   async function genCode(job, tier, opt) {
-    opt = opt || {}; let lastTry = 0, busy = false, metaSeen = null;
+    opt = opt || {}; let busy = false, metaSeen = null, tried = '';
     const onText = opt.preview ? (u) => {
-      const t = now(); if (busy || t - lastTry < 420) return; const sc = splitCode(u.text); if (sc.meta && !metaSeen) { metaSeen = sc.meta; }
-      const closed = autoClose(sc.code); if (!closed || closed.length < 30) return;
-      lastTry = t; busy = true;
+      if (busy) return; const sc = splitCode(u.text); if (sc.meta && !metaSeen) { metaSeen = sc.meta; }
+      const closed = autoClose(sc.code); if (!closed || closed.length < 30 || closed === tried) return; // nothing new that can run yet
+      tried = closed; busy = true; // one build at a time, and only when a statement has been added: the pace is the model's, not a timer's
       YX.tryCode(closed, defaultsOf(metaSeen || { params: {} }), job.seed, 1200).then((parts) => { busy = false; if (job.repIds) { const n = countParts(parts.root); for (const id of job.repIds) { const x = W.objs.get(id); if (x && x.wk) x.wk.set(workText(job, n)); } } else showPreview(W.objs.get(job.phId), parts); }, () => { busy = false; });
     } : undefined;
     const res = await M.sample(inventPrompt(job, opt.draft, opt.error), { modelTier: tier, cache: false, signal: job.ctl.signal, onText });
