@@ -131,7 +131,7 @@
     if (opt && opt.instant) { if (envTw) envTw.kill(); cur.time = E.time; const w = WEATHERS[E.weather]; cur.cloud = w[0]; cur.rain = w[1]; cur.snow = w[2]; cur.fog = w[3]; cur.gcol = gTarget.slice(); cur.az = E.az; applyEnv(0, true); }
     else {
       if (envTw) envTw.kill();
-      let t0 = cur.time, t1 = E.time; if (t1 < t0 - 0.01) t1 += 24; if (t1 - t0 > 23.5) t1 = t0;
+      let t0 = cur.time, t1 = t0 + ((((E.time - t0) % 24) + 36) % 24) - 12; // the short way round the clock: two hours back is two hours back, not a night and a morning flashing past
       const w = WEATHERS[E.weather], s = { c: cur.cloud, r: cur.rain, s: cur.snow, f: cur.fog, g: cur.gcol.slice(), az: cur.az || 0 }, g1 = gTarget;
       envTw = YX.tween(2.4, (k) => { cur.time = (lerp(t0, t1, k) + 24) % 24; cur.cloud = lerp(s.c, w[0], k); cur.rain = lerp(s.r, w[1], k); cur.snow = lerp(s.s, w[2], k); cur.fog = lerp(s.f, w[3], k); cur.gcol = mix3(s.g, g1, k); cur.az = lerp(s.az, E.az, k); }, { ease: YX.ease.inOut });
     }
