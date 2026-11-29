@@ -967,10 +967,10 @@
   YX.become = function (o, type, params, opt) { // turn an object into another type where it stands
     const def = G[type]; if (!o || o.dead || !def) return null; opt = opt || {};
     const old = YX.defOf(o) || {}, road = o.type === 'road' || type === 'road';
-    killTw(o, 's'); if (o.pv) { o.holder.remove(o.pv); YX.disposeGroup(o.pv); o.pv = null; }
+    const seen = !!o.pv; killTw(o, 's'); if (o.pv) { o.holder.remove(o.pv); YX.disposeGroup(o.pv); o.pv = null; if (o.baseAnims) o.baseAnims = null; }
     o.type = type; o.params = YX.fillParams(def, params || {}, YX.rng(o.seed ^ 0x9e3779b9)); o.psize = null; o.tint = null; o.ghost = false;
     if (!opt.keepScale) o.s = [1, 1, 1]; if (opt.name != null) o.name = opt.name;
-    YX.rebuild(o, { grow: true });
+    YX.rebuild(o, { grow: !seen }); // watched being written, it already stands at its own size: it does not grow into it a second time
     if (!o.attach) {
       const m = def.motion || 'none';
       if ((old.motion || 'none') !== m || o.type === 'person' || o.type === 'bird') { o.motion = m; o.ms = null; if (o.type === 'bird') o.motion = o.params.pose === 'fly' ? 'fly' : 'none'; if (o.type === 'person') o.motion = o.params.pose === 'walk' ? 'wander' : 'none'; if ((def.cls === 'sky' || o.motion === 'fly') && o.y < 3) o.y = def.alt || 12; }

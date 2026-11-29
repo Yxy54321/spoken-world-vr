@@ -1041,6 +1041,15 @@
     if (o.pv) { o.holder.remove(o.pv); YX.disposeGroup(o.pv); } else o.baseAnims = o.anims;
     o.pv = r.group; o.holder.add(r.group); o.anims = (o.baseAnims || []).concat(r.anims);
   }
+  // a replacement is watched being written too: its parts stand where the old thing stood, which is put out of sight until the new one is done (or comes back, if the writing fails)
+  function showOver(x, parts) {
+    if (!x || x.dead || !x.holder || x.type === '__pending') return;
+    const r = YX.realize(parts.root); r.group.traverse((c) => { if (c.isSprite || (c.isMesh && c.userData.ownMat)) c.layers.set(2); });
+    if (x.pv) { x.holder.remove(x.pv); YX.disposeGroup(x.pv); } else { x.baseAnims = x.anims; if (x.mesh) x.mesh.visible = false; }
+    r.group.scale.set(1 / (x.s[0] || 1), 1 / (x.s[1] || 1), 1 / (x.s[2] || 1)); // the new thing will stand at its own size, whatever size the old one had been given
+    x.pv = r.group; x.holder.add(r.group); x.anims = (x.baseAnims || []).concat(r.anims);
+  }
+  function unOver(x) { if (!x || !x.pv || x.type === '__pending') return; x.holder.remove(x.pv); YX.disposeGroup(x.pv); x.pv = null; if (x.baseAnims) x.anims = x.baseAnims; x.baseAnims = null; if (x.mesh) x.mesh.visible = true; }
   function morph(o, type, params) {
     if (!o || o.dead) return null;
     if (o.pv) { o.holder.remove(o.pv); YX.disposeGroup(o.pv); o.pv = null; }
@@ -1052,14 +1061,14 @@
   }
   const workText = (job, n) => T('重造中 · ', 'Rebuilding · ') + job.label + (n ? T(' · 已写出 ' + n + ' 个零件', ' · ' + n + ' parts so far') : '');
   async function genCode(job, tier, opt) {
-    opt = opt || {}; let busy = false, metaSeen = null, tried = '';
+    opt = opt || {}; let busy = false, metaSeen = null, tried = '', over = false;
     const onText = opt.preview ? (u) => {
       if (busy) return; const sc = splitCode(u.text); if (sc.meta && !metaSeen) { metaSeen = sc.meta; }
       const closed = autoClose(sc.code); if (!closed || closed.length < 30 || closed === tried) return; // nothing new that can run yet
       tried = closed; busy = true; // one build at a time, and only when a statement has been added: the pace is the model's, not a timer's
-      YX.tryCode(closed, defaultsOf(metaSeen || { params: {} }), job.seed, 1200).then((parts) => { busy = false; if (job.repIds) { const n = countParts(parts.root); for (const id of job.repIds) { const x = W.objs.get(id); if (x && x.wk) x.wk.set(workText(job, n)); } } else showPreview(W.objs.get(job.phId), parts); }, () => { busy = false; });
+      YX.tryCode(closed, defaultsOf(metaSeen || { params: {} }), job.seed, 1200).then((parts) => { busy = false; if (over) return; /* a half-written version that arrives after the whole one is not shown */ if (job.repIds) { const n = countParts(parts.root); for (const id of job.repIds) { const x = W.objs.get(id); if (!x) continue; if (x.wk) x.wk.set(workText(job, n)); if (n > 0) showOver(x, parts); } } else showPreview(W.objs.get(job.phId), parts); }, () => { busy = false; });
     } : undefined;
-    const res = await M.sample(inventPrompt(job, opt.draft, opt.error), { modelTier: tier, cache: false, signal: job.ctl.signal, onText });
+    let res; try { res = await M.sample(inventPrompt(job, opt.draft, opt.error), { modelTier: tier, cache: false, signal: job.ctl.signal, onText }); } finally { over = true; }
     job.entry.model = (job.entry.model ? job.entry.model + ' + ' : '') + (res.modelTierApplied || tier);
     return splitCode(res.text);
   }
@@ -1067,7 +1076,7 @@
   let inventRunning = 0; const waiters = [];
   function slot() { if (inventRunning < 2) { inventRunning++; return Promise.resolve(); } return new Promise((r) => waiters.push(r)); }
   function release() { const w = waiters.shift(); if (w) w(); else inventRunning--; }
-  const endWork = (job) => { if (job.repIds) for (const id of job.repIds) { const x = W.objs.get(id); if (x) { if (x.wk) x.wk.stop(); x.hold = false; } } };
+  const endWork = (job) => { if (job.repIds) for (const id of job.repIds) { const x = W.objs.get(id); if (x) { if (x.wk) x.wk.stop(); x.hold = false; unOver(x); } } };
   async function inventRun(job) {
     const entry = job.entry; await slot();
     try {
