@@ -5,7 +5,8 @@
   const YX = window.YX, W = YX.world, T = YX.T, U = YX.ui, $ = (id) => document.getElementById(id);
   const LIMIT = 10, SIZE = [1280, 720]; // seconds an uploaded source video may run; the frame every clip is recorded at
   const canvas = YX.three.renderer.domElement, cine = $('cine');
-  const BASE_PROMPT = 'Turn this rough 3D previsualization into photorealistic live-action footage. Use the animation only as a guide: keep the exact camera movement, framing and timing, and keep every building, vehicle, person and tree in the same position, doing the same thing. Real materials, natural light and shadows. Continuous, unbroken shot. Do not show the low-poly 3D look in the final video. No dialogue, only natural ambient sound.';
+  // The clip is the blocking of the shot, not a mood board: the footage has to be the same shot, thing for thing. Said as plainly as that, the takes follow the layout more closely than when the clip was called "only a guide".
+  const BASE_PROMPT = 'Re-render this 3D previsualization as photorealistic live-action footage, frame for frame. It is the exact blocking of the shot: keep the same camera path, framing and timing, and keep every building, road, tree, vehicle and person exactly where it is, with the same size, shape and colours; keep the same horizon, coastline and position of the sun. Add nothing and remove nothing. Change only the rendering: real materials, natural light and shadows. Continuous, unbroken shot. Do not show the low-poly 3D look in the final video. No dialogue, only natural ambient sound.';
   let mr = null, chunks = [], t0 = 0, tick = 0, cap = 0, mode = '', clip = null, sceneAtRec = '';
   const fmt = (s) => { s = Math.max(0, s); return Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0') + '.' + Math.floor((s * 10) % 10); };
 
