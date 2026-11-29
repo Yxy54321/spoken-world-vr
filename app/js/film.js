@@ -38,7 +38,8 @@
     }
     const road = Array.from(W.objs.values()).some((o) => o.type === 'road' && !o.dead);
     const items = Object.keys(n).sort((a, b) => n[b] - n[a]).slice(0, 8).map((k) => (n[k] === 1 ? (/^[aeiou]/.test(k) ? 'an ' : 'a ') + k : (n[k] > 12 ? 'many ' : n[k] > 4 ? 'several ' : ['two ', 'three ', 'four '][n[k] - 2]) + (PLURAL[k] || k + 's')));
-    return (tod + ', ' + wx + (gnd ? ', ' + gnd : '') + '. ' + (road ? 'A small-town street. ' : '') + (items.length ? 'In view: ' + items.join(', ') + '.' : '')).replace(/^./, (c) => c.toUpperCase());
+    const place = String(W.env.place || '').trim().replace(/[.。]+$/, ''); // what this place is, in the words it was built from (a planned scene remembers its description): a video model needs to know it is a suburb of Kamakura, not just "a street"
+    return ((place ? place.replace(/^./, (c) => c.toUpperCase()) + '. ' : '') + (tod + ', ' + wx + (gnd ? ', ' + gnd : '') + '. ').replace(/^./, (c) => c.toUpperCase()) + (road && !place ? 'A small-town street. ' : '') + (items.length ? 'In view: ' + items.join(', ') + '.' : ''));
   };
   YX.filmPrompt = () => BASE_PROMPT + ' Scene: ' + (sceneAtRec || YX.sceneText());
 

@@ -491,7 +491,7 @@
   };
   OPS.env = function (op, ctx) { touch(ctx); const m = YX.setEnv(op); YX.sfx('env'); return m ? { ok: true, msg: m } : { ok: false, msg: T('没有可调整的环境参数', 'Nothing to change in the environment') }; };
   OPS.clay = function (op) { const on = op.on == null ? !YX.isClay() : !!op.on; YX.setClay(on); if (YX.hooks.ui) YX.hooks.ui(); return { ok: true, msg: on ? T('白模模式', 'Clay mode') : T('恢复材质', 'Materials restored') }; };
-  OPS.clear = function (op, ctx) { touch(ctx); YX.clearWorld(); W.shots = []; YX.sfx('remove'); return { ok: true, msg: T('世界已清空', 'World cleared') }; };
+  OPS.clear = function (op, ctx) { touch(ctx); YX.clearWorld(); W.env.place = ''; W.shots = []; YX.sfx('remove'); return { ok: true, msg: T('世界已清空', 'World cleared') }; };
   OPS.undo = function () { return YX.undo() ? { ok: true, msg: T('已撤销', 'Undone') } : { ok: false, msg: T('没有可撤销的操作', 'Nothing to undo') }; };
   OPS.say = function (op) { return { ok: true, say: String(op.text || '').slice(0, 120), msg: '' }; };
   OPS.goto = function (op, ctx) {
