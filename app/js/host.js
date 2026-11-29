@@ -12,6 +12,7 @@
      access  null | { open({ what, text }) }: a home that lets visitors in before they have the AI (it calls YX.hooks.aiLater() when it does, and
                                    resolves `ai` and `voice` later) is asked for it here when something said needs it; `text` is what was said,
                                    `what` the kind of thing ('say', 'build', 'scene', 'shot', 'path', 'talk', 'voice')
+     parallel number: how many new things may be written at the same time (default 3)
      strings { key: [中文, English] }: wording of the page that differs in this home (keys of the text table in ui.js, plus aiReady, aiLater, needTag)
 
    A host is one object with those members. The Claude artifact is built in below (window.claude). Another home registers itself by setting

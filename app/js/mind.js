@@ -1068,13 +1068,17 @@
       tried = closed; busy = true; // one build at a time, and only when a statement has been added: the pace is the model's, not a timer's
       YX.tryCode(closed, defaultsOf(metaSeen || { params: {} }), job.seed, 1200).then((parts) => { busy = false; if (over) return; /* a half-written version that arrives after the whole one is not shown */ if (job.repIds) { const n = countParts(parts.root); for (const id of job.repIds) { const x = W.objs.get(id); if (!x) continue; if (x.wk) x.wk.set(workText(job, n)); if (n > 0) showOver(x, parts); } } else showPreview(W.objs.get(job.phId), parts); }, () => { busy = false; });
     } : undefined;
-    let res; try { res = await M.sample(inventPrompt(job, opt.draft, opt.error), { modelTier: tier, cache: false, signal: job.ctl.signal, onText }); } finally { over = true; }
+    let res; try { for (let k = 0; ; k++) { // many things written at once can run into the service's rate limit: wait and ask again, a few times
+      try { res = await M.sample(inventPrompt(job, opt.draft, opt.error), { modelTier: tier, cache: false, signal: job.ctl.signal, onText }); break; }
+      catch (e) { if (!(e && e.code === 'rate_limited') || k >= 3 || job.ctl.signal.aborted) throw e; await new Promise((r) => setTimeout(r, 4000 * (k + 1) + Math.random() * 2000)); } } } finally { over = true; }
     job.entry.model = (job.entry.model ? job.entry.model + ' + ' : '') + (res.modelTierApplied || tier);
     return splitCode(res.text);
   }
   async function validate(sc, job) { const meta = Object.assign({ name: job.name, label: job.label, size: job.size, motion: job.motion }, sc.meta || {}); meta.name = job.name; if (job.repIds) meta.motion = job.motion; if (!sc.code || sc.code.length < 20) throw new Error(T('没有生成代码', 'no code came back')); const parts = await YX.tryCode(sc.code, defaultsOf(meta), job.seed, 2500); if (!parts.root.ch.length) throw new Error(T('生成器没有产生任何零件', 'the generator made no parts')); return meta; }
   let inventRunning = 0; const waiters = [];
-  function slot() { if (inventRunning < 2) { inventRunning++; return Promise.resolve(); } return new Promise((r) => waiters.push(r)); }
+  /* how many new things are written at the same time: what the home of the page says it can take (host.parallel), three if it says nothing */
+  const lanes = () => clamp(Math.round((YX.host && +YX.host.parallel) || 3), 1, 12);
+  function slot() { if (inventRunning < lanes()) { inventRunning++; return Promise.resolve(); } return new Promise((r) => waiters.push(r)); }
   function release() { const w = waiters.shift(); if (w) w(); else inventRunning--; }
   const endWork = (job) => { if (job.repIds) for (const id of job.repIds) { const x = W.objs.get(id); if (x) { if (x.wk) x.wk.stop(); x.hold = false; unOver(x); } } };
   async function inventRun(job) {

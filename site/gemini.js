@@ -215,6 +215,7 @@
     save: downloads,
     video: { name: 'Gemini Omni', makeReal },
     gate: null, // access is the key dialog below
+    parallel: 8, // new things written at the same time (the page asks again by itself when the API says it is too many)
     access: { open: (q) => needKey(q) }, // a visitor looking around without a key said something that needs Gemini
     strings: {
       aiReady: ['AI 可用（Gemini）', 'AI available (Gemini)'],
