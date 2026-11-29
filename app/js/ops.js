@@ -416,13 +416,19 @@
     const ft = YX.findType(op.type); if (!ft) return OPS.add(op, ctx);
     touch(ctx); const def = G[ft.type], n = clamp(Math.round(num(op.count, 6)), 1, 80), sp = clamp(num(op.spacing, 8), 0.3, 80), v = ctx.view; let last = null, made = 0;
     const params = Object.assign({}, ft.params, op.params);
-    if (String(op.along || '').toLowerCase() === 'road' || (op.place && op.place.along)) {
-      const nr = YX.nearestRoad(v.x, v.z); if (!nr) return { ok: false, msg: T('附近没有路', 'No road nearby') };
+    const al = op.along != null && op.along !== false ? op.along : op.place && op.place.along;
+    if (al != null && al !== false) {
+      // what the row runs along is whatever was named: "road" (the one aimed at, else the nearest), an id, "it", a river, a wall. Anything long has a line; the row is laid beside it, never across it
+      const word = typeof al === 'string' ? al.trim().toLowerCase() : '', anyRoad = al === true || /^(road|street|lane|the road|the street|路|街|道路|马路|街道)$/.test(word);
+      let ref = anyRoad ? null : many(al, ctx)[0] || null; if (!ref) { const a0 = W.objs.get(v.aimId); if (a0 && a0.type === 'road') ref = a0; }
+      const lineOf = (o) => { if (o.type === 'road') return YX.roads().find((r) => r.o === o) || null; const sx = o.size ? o.size[0] : 2, sz = o.size ? o.size[2] : 2, c = Math.cos(o.rot || 0), sn = -Math.sin(o.rot || 0), longX = sx >= sz; return { o, x: o.x, z: o.z, dx: longX ? c : -sn, dz: longX ? sn : c, hl: Math.max(sx, sz) / 2, w: Math.min(sx, sz) }; };
+      const along = (r) => { const p = v.aimOk && v.aimPoint ? v.aimPoint : [v.x, v.z], ex = p[0] - r.x, ez = p[1] - r.z, lat = (v.x - r.x) * -r.dz + (v.z - r.z) * r.dx; return { r, t: clamp(ex * r.dx + ez * r.dz, -r.hl, r.hl), side: lat >= 0 ? 1 : -1, nx: -r.dz, nz: r.dx }; }; // centred where the player is looking on it
+      const ln = ref ? lineOf(ref) : null, nr = ln ? along(ln) : YX.nearestRoad(v.x, v.z); if (!nr) return { ok: false, msg: T('附近没有路', 'No road nearby') };
       const side = String(op.side || 'both').toLowerCase(), sides = side === 'both' ? [1, -1] : side === 'far' || side === 'across' ? [-nr.side] : [nr.side];
       const off = nr.r.w / 2 + (def.cls === 'building' ? 2.6 + 1.2 + footOf(ft.type, def, YX.fillParams(def, params))[1] / 2 : 1.3);
-      const per = Math.ceil(n / sides.length);
+      const per = Math.ceil(n / sides.length), room = Math.max(0, 2 * nr.r.hl - 2), sp2 = per > 1 ? Math.min(sp, room / (per - 1)) : sp, span = (per - 1) * sp2, t0 = clamp(nr.t, -nr.r.hl + 1 + span / 2, nr.r.hl - 1 - span / 2); // the row is kept on the thing: closed up when it is longer than the thing, moved in from an end it would run past
       for (const sd of sides) for (let i = 0; i < per && made < n; i++) {
-        const t = clamp(nr.t + (i - (per - 1) / 2) * sp, -nr.r.hl + 1, nr.r.hl - 1), x = nr.r.x + nr.r.dx * t + nr.nx * sd * off, z = nr.r.z + nr.r.dz * t + nr.nz * sd * off;
+        const t = clamp(t0 + (i - (per - 1) / 2) * sp2, -nr.r.hl + 1, nr.r.hl - 1), x = nr.r.x + nr.r.dx * t + nr.nx * sd * off, z = nr.r.z + nr.r.dz * t + nr.nz * sd * off;
         if (YX.isBlocked(x, z, 0.4, { roads: false })) continue;
         const o = spawnAt(ft.type, params, { at: [x, z], exact: true }, ctx, { delay: made * 0.05, quiet: made > 6, rot: def.face === 'road' ? (Math.atan2(-nr.nx * sd, -nr.nz * sd) / DEG) : undefined });
         if (o) { last = o; made++; }
