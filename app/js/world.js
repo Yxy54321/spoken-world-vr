@@ -423,8 +423,19 @@
     if (on) return on;
     const nr = YX.nearestRoad(v.x + v.fx * 8, v.z + v.fz * 8); return nr ? mk(nr.r, nr.t, roadFrame(nr.r, v.x, v.z)[1], 'near', nr.dist) : null;
   };
+  /* Water is not ground. What has weight and belongs on land (a house, a tree, a lamp, a person's bench) does not stand in a sea, a river or a pond;
+     what floats, what is laid over water (a pier, a bridge), the ground itself, the sky and animals are free to be there. */
+  const isDry = (def) => !!def && !def.floats && def.block !== false && !def.flat && !['sky', 'ground', 'creature'].includes(def.cls) && !['fly', 'hover', 'drift'].includes(def.motion);
+  function inWet(x, z, r, self) {
+    for (const o of W.objs.values()) { if (o.dead || o === self || !o.foot) continue; const def = YX.defOf(o); if (!def || !def.wet) continue; const dx = x - o.x, dz = z - o.z, m = (r || 0) * 0.8;
+      if (def.wet === 'round') { if (Math.hypot(dx, dz) < o.foot[0] / 2 * 0.96 + m * 0.4) return o; }
+      else { const c = Math.cos(o.rot || 0), sn = Math.sin(o.rot || 0), lx = dx * c - dz * sn, lz = dx * sn + dz * c; if (Math.abs(lx) < o.foot[0] / 2 + m && Math.abs(lz) < o.foot[1] / 2 + m) return o; } }
+    return null;
+  }
+  YX.inWater = (o) => { const def = YX.defOf(o); return !!(o && !o.dead && !o.attach && o.type !== '__pending' ? isDry(def) && !['fly', 'hover', 'drift'].includes(o.motion) && inWet(o.x, o.z, o.fr, o) : null); };
   function blocked(x, z, r, opt) {
     if (Math.abs(x) > 600 || Math.abs(z) > 600) return true;
+    if (opt.dry && inWet(x, z, r, opt.self)) return true;
     for (const o of W.objs.values()) {
       if (o.dead || o === opt.self || o.attach || o.y > 2.5) continue;
       const def = YX.defOf(o); if (!def || def.block === false) continue;
@@ -463,10 +474,10 @@
       const nr = YX.nearestRoad(o.x, o.z); if (nr && nr.r.o !== ro && Math.abs(nr.lat) < Math.abs(lat)) continue; // it belongs to another street
       const sd = lat >= 0 ? 1 : -1; YX.moveTo(o, o.x - rd.dz * sd * d, o.z + rd.dx * sd * d, o.y); n++;
     }
-    setTimeout(() => { for (const o of Array.from(W.objs.values())) if (!o.dead && YX.onRoad(o) === ro.id) { const f = YX.clearSpot(o); if (f) YX.moveTo(o, f[0], f[1], o.y); } }, 450); // whatever still ends up on the carriageway steps off it
+    setTimeout(() => { for (const o of Array.from(W.objs.values())) if (!o.dead && (YX.onRoad(o) === ro.id || YX.inWater(o))) { const f = YX.clearSpot(o); if (f) YX.moveTo(o, f[0], f[1], o.y); } }, 450); // whatever still ends up on the carriageway, or was pushed back into the water beside it, finds ground again
     return n;
   };
-  YX.clearSpot = function (o) { return YX.findFree(o.x, o.z, o.fr, { self: o, depth: o.foot[1], roads: true, max: 240, strict: true }); }; // the nearest free lot for something that stands where it should not
+  YX.clearSpot = function (o) { return YX.findFree(o.x, o.z, o.fr, { self: o, depth: o.foot[1], roads: true, max: 240, strict: true, dry: isDry(YX.defOf(o)) }); }; // the nearest free lot for something that stands where it should not
 
   /* ---------- footprint overlap: things do not sit inside each other ---------- */
   function footRect(o) { const def = YX.defOf(o); if (def && def.solid === 'trunk') { const r = 0.35 * Math.max(o.s[0], 0.6); return [r, r]; } return [o.foot[0] / 2, o.foot[1] / 2]; }
@@ -524,7 +535,7 @@
     let fail = false; // nothing free anywhere near: better to say so than to stand a building on a road or inside another one
     const big = !!def && (def.cls === 'building' || r > 1.6) && def.cls !== 'vehicle' && def.cls !== 'ground' && def.cls !== 'sky' && def.cls !== 'creature';
     const res = (x, z, o) => Object.assign({ x, z, y: 0 }, fail ? { fail: true } : null, o || {});
-    const free = (x, z, o) => { if (info.noFree) return [x, z]; const q = Object.assign({ depth: info.fd, self: info.self, roads: def && (def.cls === 'vehicle' || def.cls === 'ground' || def.cls === 'creature' || r < 0.8) ? false : true }, o || {}); if (q.roads === false) { if (q.near) { const f = YX.findFree(x, z, r, Object.assign({}, q, { strict: true })); if (!f) { fail = true; return [x, z]; } return f; } return YX.findFree(x, z, r, q); } if (!q.near) q.max = Math.max(q.max || 60, big ? 240 : 90); q.strict = true; const f = YX.findFree(x, z, r, q); if (!f) { fail = true; return [x, z]; } return f; };
+    const free = (x, z, o) => { if (info.noFree) return [x, z]; const q = Object.assign({ depth: info.fd, self: info.self, dry: isDry(def), roads: def && (def.cls === 'vehicle' || def.cls === 'ground' || def.cls === 'creature' || r < 0.8) ? false : true }, o || {}); if (q.roads === false) { if (q.near) { const f = YX.findFree(x, z, r, Object.assign({}, q, { strict: true })); if (!f) { fail = true; return [x, z]; } return f; } return YX.findFree(x, z, r, q); } if (!q.near) q.max = Math.max(q.max || 60, big ? 240 : 90); q.strict = true; const f = YX.findFree(x, z, r, q); if (!f) { fail = true; return [x, z]; } return f; };
     if (typeof P === 'string') { const s = P.toLowerCase(); P = s === 'aim' || s === 'here' ? { aim: true } : s === 'across' ? { across: true } : s === 'sky' ? { above: 'me' } : { front: 9 }; }
     if ((!P || typeof P !== 'object') && v && v.aimOk && !sky) P = { aim: true }; // no place said: where the crosshair rests, if it rests on something within reach
     if (!P || typeof P !== 'object') {
