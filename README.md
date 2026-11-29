@@ -61,6 +61,9 @@ It needs a model for nearly all of this: either you give the page a Gemini API k
 on your own Claude account. Without a key the hosted page still lets you walk in and look around, as a preview: only
 the built-in commands work there, and the page says so.
 
+It is made for a desktop browser with a keyboard and a mouse (Chrome is the one it is tested in). Your world is saved in
+that browser: one world per browser, no accounts, no sharing.
+
 ### 1. The hosted page, with your Gemini key
 
 Open https://spoken-world.vercel.app and paste a key from https://aistudio.google.com/apikey.
@@ -129,16 +132,6 @@ node run.js aim2 route1    # some
 ```
 
 Each prints what happened; they are read, not asserted. See the top of `tests/run.js`.
-
-## Known limits
-
-- Desktop browsers with a keyboard and mouse; Chrome is the one it is tested in.
-- One clip is at most 10 seconds.
-- Paths written for cars avoid buildings but do not follow roads.
-- Only houses, shops and cafés have doors that open.
-- People are simple figures.
-- The world is saved in the browser's local storage: one world per browser, no accounts, no sharing.
-- The scene description sent to the video model is written by rule from the world, not by a model; you can edit it before sending.
 
 ## License
 
