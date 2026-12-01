@@ -18,15 +18,16 @@
   let started = false, locked = false, drag = null, sugg = '', dict = null, dl = null, aiState = 'check', voiceState = 'check', warmed = false;
 
   /* ---------- toasts, spell line, log ---------- */
-  function toast(msg, ms) { const t = document.createElement('div'); t.className = 'toast glass'; t.textContent = msg; $('toasts').appendChild(t); while ($('toasts').children.length > 3) $('toasts').firstChild.remove(); setTimeout(() => t.remove(), ms || 3200); }
+  function toast(msg, ms) { const t = document.createElement('div'); t.className = 'toast glass'; t.textContent = msg; $('toasts').appendChild(t); while ($('toasts').children.length > 3) $('toasts').firstChild.remove(); setTimeout(() => t.remove(), ms || 3200); if (hooks.onToast) try { hooks.onToast(msg, ms || 3200); } catch (e) {} }
   hooks.toast = toast; hooks.caption = (t) => toast(t, 4200);
   let spellT = 0;
-  function spell(text, state) { const el = $('spellText'); el.textContent = text; el.className = 'on ' + (state === 'done' ? 'done' : 'partial'); if (state === 'done') { const s = document.createElement('span'); s.className = 'seal'; s.innerHTML = MARK; el.appendChild(s); void s.offsetWidth; } clearTimeout(spellT); spellT = setTimeout(() => { el.className = ''; }, state === 'done' ? 2600 : 9000); }
-  function spellHide() { clearTimeout(spellT); $('spellText').className = ''; }
-  let liveT = 0; hooks.live = (msg) => { const el = $('liveMsg'); el.textContent = msg; el.classList.add('on'); clearTimeout(liveT); liveT = setTimeout(() => el.classList.remove('on'), 1800); };
+  function spell(text, state) { const el = $('spellText'); el.textContent = text; el.className = 'on ' + (state === 'done' ? 'done' : 'partial'); if (state === 'done') { const s = document.createElement('span'); s.className = 'seal'; s.innerHTML = MARK; el.appendChild(s); void s.offsetWidth; } clearTimeout(spellT); spellT = setTimeout(() => { el.className = ''; }, state === 'done' ? 2600 : 9000); if (hooks.onSpell) try { hooks.onSpell(text, state); } catch (e) {} }
+  function spellHide() { clearTimeout(spellT); $('spellText').className = ''; if (hooks.onSpell) try { hooks.onSpell('', 'idle'); } catch (e) {} }
+  let liveT = 0; hooks.live = (msg) => { const el = $('liveMsg'); el.textContent = msg; el.classList.add('on'); clearTimeout(liveT); liveT = setTimeout(() => el.classList.remove('on'), 1800); if (hooks.onLive) try { hooks.onLive(msg); } catch (e) {} };
   const rows = new Map(), GLYPH = { local: ['即', 'I'], quick: ['译', 'C'], invent: ['造', 'W'], plan: ['景', 'S'] }, TIER = { local: ['当场生效', 'Instant: handled on this device'], quick: ['AI 编译', 'Compiled by the AI'], invent: ['AI 现写', 'Written by the AI'], plan: ['AI 布景', 'Scene planned by the AI'] };
   const fmtMs = (ms) => (ms < 1000 ? ms + ' ms' : (ms / 1000).toFixed(1) + ' s');
   hooks.log = function (e) {
+    if (hooks.onLogEntry) try { hooks.onLogEntry(e); } catch (err) {}
     let r = rows.get(e.id);
     if (!r) { r = { el: document.createElement('div') }; r.el.innerHTML = '<span class="seal"></span><div><div class="q"></div><div class="a"></div></div><div class="ms mono"></div>'; $('log').appendChild(r.el); rows.set(e.id, r); while ($('log').children.length > 5) { const first = $('log').firstChild; for (const [k, v] of rows) if (v.el === first) rows.delete(k); first.remove(); } }
     const el = r.el; el.className = 'entry glass ' + (e.status === 'run' ? 'run' : e.status === 'fail' ? 'fail' : 'ok');
@@ -58,10 +59,17 @@
     if (!ok) { try { YX.clearWorld(); } catch (e) {} YX.buildTown(); }
     if (S.town !== 2) { townHint = ok; S.town = 2; savePrefs(); } // the starter town was redesigned: a world saved before that keeps its own town until it is reset
     YX.snapFov(); M.quality = S.quality; if (S.gfx === 'low') YX.setQuality('low'); document.body.classList.toggle('letter', !!S.letter);
-    applyLang(); requestAnimationFrame(loop); titleStart();
+    applyLang();
+    if (YX.three && YX.three.renderer && typeof YX.three.renderer.setAnimationLoop === 'function') YX.three.renderer.setAnimationLoop(loop);
+    else requestAnimationFrame(loop);
+    titleStart();
   }
   let frameN = 0, loopErr = 0;
-  function loop(t) { try { YX.frame(t); } catch (e) { if (loopErr++ < 3) console.error(e); } if (++frameN % 8 === 0) hud(); requestAnimationFrame(loop); }
+  function loop(t) {
+    try { YX.frame(t); } catch (e) { if (loopErr++ < 3) console.error(e); }
+    if (++frameN % 8 === 0) hud();
+    if (!(YX.three && YX.three.renderer && typeof YX.three.renderer.setAnimationLoop === 'function')) requestAnimationFrame(loop);
+  }
   window.addEventListener('resize', () => YX.resize());
 
   /* ---------- HUD ---------- */
@@ -165,7 +173,7 @@
 
   /* ---------- voice ---------- */
   let vMode = 'idle', vHeld = false, vAcc = '', vPartial = '', vState = 'idle';
-  function paintVoice() { const mic = $('mic'), on = vState === 'listening' || vState === 'finishing'; mic.classList.toggle('on', on && vMode !== 'idle'); mic.classList.toggle('wait', vState === 'starting'); $('live').setAttribute('aria-pressed', String(vMode === 'live')); $('liveDot').className = 'dot' + (vMode === 'live' && on ? ' live' : voiceState === 'ready' ? ' on' : ''); }
+  function paintVoice() { const mic = $('mic'), on = vState === 'listening' || vState === 'finishing'; mic.classList.toggle('on', on && vMode !== 'idle'); mic.classList.toggle('wait', vState === 'starting'); $('live').setAttribute('aria-pressed', String(vMode === 'live')); $('liveDot').className = 'dot' + (vMode === 'live' && on ? ' live' : voiceState === 'ready' ? ' on' : ''); if (hooks.onVoiceState) try { hooks.onVoiceState({ mode: vMode, state: vState, ready: !!dict, voiceState }); } catch (e) {} }
   function noVoice() { if (later() && voiceState === 'check') { hooks.needAI({ what: 'voice', text: '' }); return; }
     toast(voiceState === 'check' ? T('语音还在准备，稍等一下', 'Voice is still getting ready. One moment') : T('这个窗口不支持语音输入，可以按 / 打字', 'Voice input is not available in this window. Press / to type')); cmd.focus(); }
   const voiceLang = () => (S.lang ? { language: S.lang } : undefined);
@@ -228,7 +236,7 @@
   H.save.then((d) => { dl = d && typeof d.save === 'function' ? d : null; });
 
   /* ---------- intro ---------- */
-  function go() { if (started) return; started = true; initAudio(); titleEnd(); if (townHint) { townHint = false; setTimeout(() => toast(T('起始小镇重新设计过了（广场、集市、湖、农场、玻璃橱窗的商店）。你现在看到的是之前保存的世界：说“重置世界”或在设置里点“重置为初始小镇”就能看到新的。', 'The starter town has been redesigned (a square, a market, a lake, a farm, shops you can see into). You are in the world you saved earlier: say “reset the world”, or use Settings → Reset to the starter town, to see the new one.'), 11000), 6000); } warm(); if (dict) talkStart(true); paintAll(); toast(dict ? T('按住空格说话，松开执行。点一下画面用鼠标环顾。', 'Hold Space to talk, release to run. Click the view to look around with the mouse.') : T('按 / 打字下指令。点一下画面用鼠标环顾。', 'Press / to type a command. Click the view to look around with the mouse.'), 5200); }
+  function go(opt) { if (started) return; started = true; initAudio(); titleEnd(); if (townHint) { townHint = false; setTimeout(() => toast(T('起始小镇重新设计过了（广场、集市、湖、农场、玻璃橱窗的商店）。你现在看到的是之前保存的世界：说“重置世界”或在设置里点“重置为初始小镇”就能看到新的。', 'The starter town has been redesigned (a square, a market, a lake, a farm, shops you can see into). You are in the world you saved earlier: say “reset the world”, or use Settings → Reset to the starter town, to see the new one.'), 11000), 6000); } warm(); if (dict && !(opt && opt.quietVoice)) talkStart(true); paintAll(); toast(dict ? T('按住空格说话，松开执行。点一下画面用鼠标环顾。', 'Hold Space to talk, release to run. Click the view to look around with the mouse.') : T('按 / 打字下指令。点一下画面用鼠标环顾。', 'Press / to type a command. Click the view to look around with the mouse.'), 5200); }
   $('go').onclick = go;
   $('intro').addEventListener('click', (e) => { if (!e.target.closest('#tLang')) go(); }); // a title card: anywhere starts it
   $('tLang').onclick = (e) => { const v = e.target.dataset.tui; if (!v) return; e.stopPropagation(); const b = document.querySelector('#uiSeg [data-ui="' + v + '"]'); if (b) b.click(); };
@@ -369,7 +377,23 @@
   hooks.resetTown = () => $('resetBtn').onclick();
   /* what the film module needs from this one */
   function skipTitle() { if (!title.on) return; clearInterval(title.timer); clearInterval(title.envT); clearTimeout(title.t2); YX.cineStop(); YX.setPose(title.home); W.player.fly = title.home.fly; if (Math.abs(W.env.time - title.env.time) > 0.01 || W.env.weather !== title.env.weather) YX.setEnv({ time: title.env.time, weather: title.env.weather }, { instant: true }); title.on = false; document.body.classList.remove('title'); $('intro').classList.add('off'); } // straight to the world, no flight
-  YX.ui = { skipTitle, toast, closePops, togglePanel, canSave: () => !!dl, save: (o) => (dl ? dl.save(o) : Promise.reject({ code: 'none' })), saveFail, started: () => started, lang: () => S.ui };
+  function setDict(d) {
+    if (dict && dict !== d) { try { dict.stop && dict.stop(); } catch (e) {} }
+    dict = d && typeof d.start === 'function' ? d : null;
+    if (dict) { try { wireDict(); } catch (e) { console.warn(e); } setVoice('ready'); }
+    else setVoice('none');
+    try { paintAll(); } catch (e) {}
+  }
+  YX.ui = {
+    skipTitle, go, run, undo, grab, drop, brief, toast, closePops, togglePanel,
+    talkStart, talkEnd, liveToggle, setDict,
+    voiceStatus: () => ({ mode: vMode, state: vState, ready: !!dict, voiceState, aiState, hasAI: !!M.sample, lang: S.lang }),
+    soundEnabled: () => !!S.sound,
+    setSound: (on) => { S.sound = !!on; savePrefs(); initAudio(); paintAll(); if (YX.spatialAudio) YX.spatialAudio.setMuted(!S.sound); },
+    setVoiceLang: (l) => { S.lang = l; savePrefs(); paintAll(); },
+    resetTown: () => $('resetBtn').onclick(),
+    canSave: () => !!dl, save: (o) => (dl ? dl.save(o) : Promise.reject({ code: 'none' })), saveFail, started: () => started, lang: () => S.ui,
+  };
   /* ---------- go ---------- */
   const hot = window.claude && window.claude.hot;
   if (hot && typeof hot.snapshot === 'function') { try { hot.snapshot(() => ({ world: snap() })); } catch (e) {} }

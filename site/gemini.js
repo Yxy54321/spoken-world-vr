@@ -23,7 +23,19 @@
 
   /* ---------- the key ---------- */
   let key = '';
-  try { key = sessionStorage.getItem(SK) || localStorage.getItem(SK) || ''; } catch (e) {}
+  // Quest-friendly shortcut: allow passing #key=AIza... once in URL hash, save locally and immediately strip from URL!
+  try {
+    const hm = /(?:^#|&)key=([^&]+)/.exec(location.hash || '');
+    if (hm && hm[1]) {
+      const hk = decodeURIComponent(hm[1]).trim();
+      if (hk) {
+        key = hk;
+        try { sessionStorage.setItem(SK, hk); localStorage.setItem(SK, hk); } catch (e) {}
+        try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+      }
+    }
+  } catch (e) {}
+  if (!key) { try { key = sessionStorage.getItem(SK) || localStorage.getItem(SK) || ''; } catch (e) {} }
   let keyOk = null; const keyReady = new Promise((r) => { keyOk = r; });
   if (key) keyOk(key);
   function forget() { key = ''; try { sessionStorage.removeItem(SK); localStorage.removeItem(SK); } catch (e) {} }
@@ -153,6 +165,85 @@
     return { start, stop, onPartial: (f) => L.p.push(f), onFinal: (f) => L.f.push(f), onState: (f) => L.s.push(f) };
   }
 
+  /* ---------- browser Web Speech API fallback (enables FREE instant voice spells in Preview / Quest VR before a Gemini key is added!) ---------- */
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+  function makeWebSpeechDict() {
+    if (!SpeechRec) return null;
+    const L = { p: [], f: [], s: [] }, emit = (k, e) => { for (const fn of L[k]) try { fn(e); } catch (x) { console.warn(x); } };
+    let rec = null, stopping = false;
+    async function start(opt) {
+      if (rec) await stop();
+      stopping = false;
+      const r = (rec = new SpeechRec());
+      r.continuous = true;
+      r.interimResults = true;
+      const lang = (opt && opt.language) || (window.YX && window.YX.lang) || (zh ? 'zh' : 'en');
+      r.lang = /^zh/i.test(lang) ? 'zh-CN' : 'en-US';
+      emit('s', { state: 'starting' });
+      r.onstart = () => { if (rec === r) emit('s', { state: 'listening' }); };
+      r.onresult = (ev) => {
+        if (rec !== r) return;
+        let interim = '';
+        for (let i = ev.resultIndex; i < ev.results.length; i++) {
+          const res = ev.results[i], txt = (res[0] && res[0].transcript) || '';
+          if (res.isFinal) { if (txt.trim()) emit('f', { text: txt.trim() }); }
+          else interim += txt;
+        }
+        if (interim) emit('p', { text: interim });
+      };
+      r.onerror = (ev) => {
+        if (rec !== r) return;
+        const err = ev && ev.error;
+        if (err === 'no-speech' || err === 'aborted') return;
+        rec = null;
+        emit('s', { state: 'idle', reason: 'error' });
+      };
+      r.onend = () => {
+        if (rec === r) {
+          rec = null;
+          emit('s', { state: 'idle', reason: stopping ? 'stopped' : 'ended' });
+        }
+      };
+      try { r.start(); } catch (e) { rec = null; emit('s', { state: 'idle', reason: 'error' }); throw { code: 'unavailable', message: String(e) }; }
+    }
+    async function stop() {
+      const r = rec; if (!r) return;
+      stopping = true;
+      emit('s', { state: 'finishing' });
+      try { r.stop(); } catch (e) {}
+      await new Promise((res) => setTimeout(res, 260));
+      if (rec === r) { rec = null; emit('s', { state: 'idle', reason: 'stopped' }); }
+    }
+    return { start, stop, onPartial: (f) => L.p.push(f), onFinal: (f) => L.f.push(f), onState: (f) => L.s.push(f), _fallback: true };
+  }
+
+  // Hybrid voice provider: uses Gemini 3.5 Transcribe Live when key is present, or instant Web Speech API in Preview mode!
+  function makeHybridVoice() {
+    const gem = canVoice ? makeDict() : null;
+    const web = makeWebSpeechDict();
+    if (!gem && !web) return null;
+    const L = { p: [], f: [], s: [] };
+    let active = null;
+    const wire = (d) => {
+      if (!d) return;
+      d.onPartial((e) => { if (active === d) for (const fn of L.p) try { fn(e); } catch (x) {} });
+      d.onFinal((e) => { if (active === d) for (const fn of L.f) try { fn(e); } catch (x) {} });
+      d.onState((e) => { if (active === d) for (const fn of L.s) try { fn(e); } catch (x) {} });
+    };
+    wire(gem); wire(web);
+    return {
+      start: (opt) => {
+        active = (key && gem) ? gem : (web || gem);
+        if (!active) return Promise.reject({ code: 'unavailable', message: 'no voice' });
+        return active.start(opt);
+      },
+      stop: () => (active ? active.stop() : Promise.resolve()),
+      onPartial: (f) => L.p.push(f),
+      onFinal: (f) => L.f.push(f),
+      onState: (f) => L.s.push(f),
+    };
+  }
+
   /* ---------- saving files: an ordinary download ---------- */
   const downloads = { save: ({ filename, data }) => { const b = data instanceof Blob ? data : new Blob([data == null ? '' : data], { type: 'text/plain;charset=utf-8' }); const u = URL.createObjectURL(b), a = document.createElement('a'); a.href = u; a.download = filename || 'download'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60e3); return Promise.resolve({ ok: true }); } };
 
@@ -208,10 +299,11 @@
   /* ---------- the host, as app/js/host.js expects it ---------- */
   const canVoice = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.WebSocket && window.AudioWorkletNode);
   const CLIPS = 'Recorded video. Click one to watch it, then press Make it real.', DROP = 'Press Make it real, or drop footage you made elsewhere.';
+  const hybridVoice = SpeechRec ? makeHybridVoice() : null;
   window.SW_HOST = {
     name: 'gemini',
     ai: keyReady.then(() => sample),
-    voice: canVoice ? keyReady.then(() => makeDict()) : null,
+    voice: hybridVoice ? Promise.resolve(hybridVoice) : (canVoice ? keyReady.then(() => makeDict()) : null),
     save: downloads,
     video: { name: 'Gemini Omni', makeReal },
     gate: null, // access is the key dialog below
@@ -243,6 +335,11 @@
   };
   function needKey(q) {
     if (key) return; q = q || {}; const now = performance.now(); if (now - lastNeed < 900 && document.getElementById('keyGate')) return; lastNeed = now;
+    if (window.YX && YX.vr && YX.vr.isPresenting && YX.vr.isPresenting()) {
+      const lbl = NEED[q.what] ? T(NEED[q.what][0], NEED[q.what][1]) : T('这个功能需要 Gemini API key', 'This needs a Gemini API key');
+      if (YX.ui && YX.ui.toast) YX.ui.toast(lbl + T('（退出 VR 填入 key 或用 #key=... 打开即可）', ' (exit VR to add key or open with #key=...)'), 5200);
+      return;
+    }
     if (q.text && q.what !== 'talk' && q.what !== 'voice') pending = String(q.text).slice(0, 300);
     askKey('', { what: NEED[q.what] ? q.what : 'say', text: q.text || '' });
   }

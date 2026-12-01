@@ -98,10 +98,13 @@
       const wl = c.wild(x, z), clump = noise(x * 0.42, z * 0.42), h = ((0.075 + r1 * 0.075) * (1 - wl) + (0.2 + r1 * r2 * 0.34) * wl) * (0.72 + clump * 0.6);
       t.push(x, z, yaw, h, 0.85 + r2 * 0.5, rnd, noise(x * 0.09 + 31.7, z * 0.09 + 11.3) * 0.8 + rnd * 0.2, c.k / N); } }
   let fx = 1e9, fz = 1e9, fdx = 0, fdz = -1, dirty = true, wait = 0, snow = 0, shown = true, sig0 = null;
-  const look = () => { const e = T3.camera.matrixWorld.elements; let x = -e[8], z = -e[10], l = Math.hypot(x, z); if (l < 0.3) { x = e[4]; z = e[6]; l = Math.hypot(x, z) || 1; } return [x / l, z / l]; }; // which way the camera faces over the ground; looking straight down, the top of the picture
+  const _gCamPos = new THREE.Vector3();
+  const activeCam = () => (YX.activeCamera ? YX.activeCamera() : T3.camera);
+  const eyePos = () => (YX.eyeWorldPos ? YX.eyeWorldPos(_gCamPos) : _gCamPos.copy(T3.camera.position));
+  const look = () => { const e = activeCam().matrixWorld.elements; let x = -e[8], z = -e[10], l = Math.hypot(x, z); if (l < 0.3) { x = e[4]; z = e[6]; l = Math.hypot(x, z) || 1; } return [x / l, z / l]; }; // which way the camera faces over the ground; looking straight down, the top of the picture
   function fill() {
-    const cam = T3.camera, C = cam.position, px = C.x, pz = C.z, i0 = Math.floor(px / CELL), j0 = Math.floor(pz / CELL), rc = Math.ceil(REACH / CELL) + 1, N = Math.round(DN * CELL * CELL), fw = look();
-    const half = Math.min(3.1, Math.atan(Math.tan(((cam.fov || 60) * Math.PI) / 360) * (cam.aspect || 1.6)) + 0.5), cosH = Math.cos(half); // what is drawn is what the camera can see, and a turn's worth to either side
+    const cam = activeCam(), C = eyePos(), px = C.x, pz = C.z, i0 = Math.floor(px / CELL), j0 = Math.floor(pz / CELL), rc = Math.ceil(REACH / CELL) + 1, N = Math.round(DN * CELL * CELL), fw = look();
+    const half = Math.min(3.1, Math.atan(Math.tan(((T3.camera.fov || 60) * Math.PI) / 360) * (T3.camera.aspect || 1.6)) + 0.5), cosH = Math.cos(half); // what is drawn is what the camera can see, and a turn's worth to either side
     const NA = nearG.attributes.aA.array, NB = nearG.attributes.aB.array, FA = farG.attributes.aA.array, FB = farG.attributes.aB.array, LA = flowerG.attributes.aA.array, LB = flowerG.attributes.aB.array, LC = flowerG.attributes.aC.array; let n = 0, m = 0, nf = 0;
     for (const key of Array.from(cells.keys())) { const q = key.split(','); if (Math.abs(+q[0] - i0) > rc + 2 || Math.abs(+q[1] - j0) > rc + 2) cells.delete(key); }
     const rn = (NEAR + 3.5) * (NEAR + 3.5), rx = (CLOSE + 2.5) * (CLOSE + 2.5), rf0 = (NEAR - 5.5) * (NEAR - 5.5);
@@ -126,8 +129,8 @@
     dt = dt || 0.016; uni.uTime.value += dt;
     const isLawn = W.env.ground === 'grass', sn = W.env.weather === 'snow' ? 1 : 0; snow += (sn - snow) * Math.min(1, dt * 0.7); uni.uGrow.value = 1 - snow * 0.82; uni.uWind.value += ((WINDS[W.env.weather] || 1) - uni.uWind.value) * Math.min(1, dt * 0.5);
     const on = isLawn && !(YX.isClay && YX.isClay()); if (on !== shown) { shown = on; blades.visible = far.visible = flowerMesh.visible = on; } if (lawn.near) lawn.near.value = on ? uni.uGrow.value : 0; if (!on) return;
-    if (lawn.ground) uni.uBase.value.copy(lawn.ground.material.color).multiplyScalar(0.8); if (lawn.cam) lawn.cam.value.copy(T3.camera.position);
-    wait -= dt; const C = T3.camera.position, dx = C.x - fx, dz = C.z - fz; uni.uCam.value.copy(C); // a Lambert material is not told where the camera is, so the grass is
+    if (lawn.ground) uni.uBase.value.copy(lawn.ground.material.color).multiplyScalar(0.8); const C = eyePos(); if (lawn.cam) lawn.cam.value.copy(C);
+    wait -= dt; const dx = C.x - fx, dz = C.z - fz; uni.uCam.value.copy(C); // a Lambert material is not told where the camera is, so the grass is
     if (dirty && wait <= 0) { dirty = false; wait = 0.7; const sg = readCovers(); if (sg !== sig0 || !cells.size) { sig0 = sg; cells.clear(); fill(); } } // the world changed: plant again, but only if what stands on the lawn did (somebody stopping to talk, a car pulling away, a door opening change nothing here)
     else { const fw = look(); if (dx * dx + dz * dz > 5 || fw[0] * fdx + fw[1] * fdz < 0.955) fill(); }
   };

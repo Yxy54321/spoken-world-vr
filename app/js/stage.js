@@ -4,7 +4,12 @@
   const YX = window.YX, W = YX.world, DEG = YX.DEG, clamp = YX.clamp, lerp = YX.lerp, cine = YX.cine;
   const num = (v, d) => { v = +v; return isFinite(v) ? v : d; };
   const poseNow = () => { const P = W.player; return { x: P.x, y: P.y, z: P.z, yaw: P.yaw, pitch: P.pitch }; };
-  function setPose(p) { const P = W.player, c = YX.three.camera; P.x = p.x; P.y = Math.max(0.4, p.y); P.z = p.z; P.yaw = p.yaw; P.pitch = clamp(p.pitch, -1.5, 1.5); P.vx = P.vz = 0; c.position.set(P.x, P.y, P.z); c.rotation.set(P.pitch, P.yaw, 0); }
+  function setPose(p) {
+    const P = W.player, c = YX.three.camera, R = YX.three.renderer;
+    P.x = p.x; P.y = Math.max(0.4, p.y); P.z = p.z; P.yaw = p.yaw; P.pitch = clamp(p.pitch, -1.5, 1.5); P.vx = P.vz = 0;
+    if (R && R.xr && R.xr.isPresenting && YX.vr && YX.vr.setRigPose) { YX.vr.setRigPose(P.x, P.y, P.z, P.yaw); return; }
+    c.position.set(P.x, P.y, P.z); c.rotation.set(P.pitch, P.yaw, 0);
+  }
   const lookAt = (f, tx, ty, tz) => { const dx = tx - f.x, dy = ty - f.y, dz = tz - f.z; return { yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)) }; };
   const angLerp = (a, b, k) => { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return a + d * k; };
   YX.setPose = setPose; YX.poseNow = poseNow;

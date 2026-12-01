@@ -17,7 +17,7 @@
   const frame0 = YX.onFrame; YX.onFrame = function (dt) {
     if (frame0) frame0(dt); const now = performance.now(); if (!t0) t0 = now; n++;
     if (now - t0 < 1000) return; const fps = (n * 1000) / (now - t0); n = 0; t0 = now;
-    if (navigator.webdriver || document.hidden || !document.hasFocus() || document.body.classList.contains('title') || (YX.filmBusy && YX.filmBusy()) || (YX.quality && YX.quality() === 'low')) { slow = 0; return; } // only when someone is watching, and never in the middle of a take
+    if (navigator.webdriver || document.hidden || !document.hasFocus() || document.body.classList.contains('title') || (YX.three && YX.three.renderer && YX.three.renderer.xr && YX.three.renderer.xr.isPresenting) || (YX.filmBusy && YX.filmBusy()) || (YX.quality && YX.quality() === 'low')) { slow = 0; return; } // only when someone is watching, and never in the middle of a take
     if (quiet > 0) { quiet--; return; } // loading and the first seconds do not count
     slow = fps < 26 ? slow + 1 : 0; if (slow >= 4) step(); // 26, not 30: a projector running at 30 Hz is not a slow machine
   };

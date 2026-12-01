@@ -27,6 +27,22 @@
     scene = new THREE.Scene(); scene.fog = new THREE.FogExp2(0xbcd6ee, 0.0022);
     camera = new THREE.PerspectiveCamera(62, 1, 0.25, 1700); camera.rotation.order = 'YXZ'; camera.layers.enableAll();
     YX.three = { renderer, scene, camera };
+    const _eyeTmp = new THREE.Vector3();
+    YX.activeCamera = function () {
+      if (renderer && renderer.xr && renderer.xr.isPresenting) {
+        const xc = renderer.xr.getCamera(camera);
+        xc.layers.enableAll();
+        if (xc.cameras) { for (let i = 0; i < xc.cameras.length; i++) xc.cameras[i].layers.enableAll(); }
+        return xc;
+      }
+      return camera;
+    };
+    YX.eyeWorldPos = function (out) {
+      const target = out || _eyeTmp;
+      const cam = YX.activeCamera();
+      cam.getWorldPosition(target);
+      return target;
+    };
     // lights
     sun = new THREE.DirectionalLight(0xffffff, 1.2); sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.05;
@@ -86,6 +102,7 @@
   };
   YX.resize = function () {
     if (!renderer) return;
+    if (renderer.xr && renderer.xr.isPresenting) return;
     const c = renderer.domElement, w = c.clientWidth || window.innerWidth, h = c.clientHeight || window.innerHeight;
     if (YX.film) { renderer.setSize(YX.film[0], YX.film[1], false); camera.aspect = YX.film[0] / YX.film[1]; camera.updateProjectionMatrix(); return; }
     renderer.setSize(w, h, false); camera.aspect = w / Math.max(1, h); camera.updateProjectionMatrix();
@@ -93,11 +110,12 @@
   /* while a clip is recorded the picture is exactly 16:9 at a fixed size, whatever the window is (the canvas letterboxes itself) */
   let filmPR = 0;
   YX.filmFrame = function (size) {
+    if (renderer && renderer.xr && renderer.xr.isPresenting) return;
     if (size && !YX.film) { filmPR = renderer.getPixelRatio(); renderer.setPixelRatio(1); } else if (!size && YX.film && filmPR) renderer.setPixelRatio(filmPR);
     YX.film = size || null; document.body.classList.toggle('filming', !!size); YX.resize();
   };
   YX.quality = () => quality;
-  YX.setQuality = function (q) { quality = q; renderer.setPixelRatio(q === 'low' ? 1 : Math.min(window.devicePixelRatio || 1, 2)); sun.shadow.mapSize.set(q === 'low' ? 1024 : 2048, q === 'low' ? 1024 : 2048); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } YX.resize(); };
+  YX.setQuality = function (q) { quality = q; if (!(renderer.xr && renderer.xr.isPresenting)) renderer.setPixelRatio(q === 'low' ? 1 : Math.min(window.devicePixelRatio || 1, 2)); sun.shadow.mapSize.set(q === 'low' ? 1024 : 2048, q === 'low' ? 1024 : 2048); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } YX.resize(); };
   YX.setClay = function (on) { clay = !!on; return clay; };
   YX.isClay = () => clay;
 
@@ -165,14 +183,15 @@
     cur.night = 1 - smooth(-0.14, 0.2, e);
     const glow = Math.max(cur.night, c * 0.35 * (1 - wN) + cur.fog * 0.3);
     if (Math.abs(glow - YX.glowLevel) > 0.01) YX.setGlow(glow);
-    stars.material.opacity = wN * (1 - c) * 0.9; stars.position.copy(camera.position);
-    sky.position.copy(camera.position);
-    moon.position.set(camera.position.x - sunDir.x * 1100, camera.position.y + Math.max(120, -sunDir.y * 1100), camera.position.z - sunDir.z * 1100 + 300); moon.material.opacity = wN * (1 - c * 0.8);
+    const cp = YX.eyeWorldPos();
+    stars.material.opacity = wN * (1 - c) * 0.9; stars.position.copy(cp);
+    sky.position.copy(cp);
+    moon.position.set(cp.x - sunDir.x * 1100, cp.y + Math.max(120, -sunDir.y * 1100), cp.z - sunDir.z * 1100 + 300); moon.material.opacity = wN * (1 - c * 0.8);
     ground.material.color.setRGB(cur.gcol[0], cur.gcol[1], cur.gcol[2]); if (patches) patches.value = W.env.ground === 'grass' ? Math.max(0, 1 - cur.snow * 1.6) : 0;
     const wantSand = E.ground === 'sand' || E.ground === 'dirt'; if ((ground.material.map === ground.userData.st) !== wantSand) { ground.material.map = wantSand ? ground.userData.st : ground.userData.gt; ground.material.needsUpdate = true; }
     hills.material.color.setRGB(0.6 + cur.gcol[0] * 1.6, 0.6 + cur.gcol[1] * 1.2, 0.6 + cur.gcol[2] * 1.6);
     // particles
-    const cp = camera.position, t = W.time;
+    const t = W.time;
     rain.material.opacity = clamp(cur.rain, 0, 1) * 0.5; rain.visible = cur.rain > 0.02;
     if (rain.visible) { const p = rain.geometry.attributes.position.array, sd = rain.userData.seed; for (let i = 0; i < sd.length; i++) { const s = sd[i], x = cp.x + (s[0] - 0.5) * 60, z = cp.z + (s[2] - 0.5) * 60, y = cp.y + 24 - ((s[1] * 30 + t * (30 + s[0] * 12)) % 30); p[i * 6] = x; p[i * 6 + 1] = y; p[i * 6 + 2] = z; p[i * 6 + 3] = x + 0.12; p[i * 6 + 4] = y - 0.75; p[i * 6 + 5] = z; } rain.geometry.attributes.position.needsUpdate = true; }
     snow.material.opacity = clamp(cur.snow, 0, 1) * 0.9; snow.visible = cur.snow > 0.02;
@@ -844,7 +863,14 @@
   YX.solidPush = solidPush;
   let fovNow = 62, bobT = 0;
   function updatePlayer(dt) {
-    const P = W.player, I = YX.input;
+    const P = W.player, I = YX.input, inXR = !!(renderer && renderer.xr && renderer.xr.isPresenting);
+    if (inXR) {
+      if (cine.active) YX.updateCine(dt);
+      if (YX.insideTick) YX.insideTick(dt);
+      if ((W.tickNo = (W.tickNo || 0) + 1) % 50 === 0) for (const o of W.objs.values()) { const d = YX.defOf(o); if (!d || d.cls !== 'creature' || o.attach || o.dead || o.y > 0.5 || o === W.grabbed || (o.tw && o.tw.m) || (o.motion && o.motion !== 'none')) continue; const q = solidPush(o.x, o.z, clamp(o.fr * 0.8, 0.22, 0.6), o, null); if (q[2] && (YX.defOf(q[2]) || {}).cls === 'building' && Math.hypot(q[0] - o.x, q[1] - o.z) > 0.05) YX.moveTo(o, q[0], q[1], o.y); }
+      if (camera.near !== 0.08) camera.near = 0.08; // Keep VR hands & controllers crisp and never clipped!
+      return;
+    }
     if (cine.active) { YX.updateCine(dt); }
     else {
       if (I.tl) P.yaw += 1.9 * dt; if (I.tr) P.yaw -= 1.9 * dt;
@@ -888,14 +914,17 @@
     let t0 = 0, t1 = maxT; for (let i = 0; i < 3; i++) { if (Math.abs(ld[i]) < 1e-7) { if (lo[i] < mn[i] || lo[i] > mx[i]) return -1; } else { let a = (mn[i] - lo[i]) / ld[i], b = (mx[i] - lo[i]) / ld[i]; if (a > b) { const q = a; a = b; b = q; } t0 = Math.max(t0, a); t1 = Math.min(t1, b); if (t0 > t1) return -1; } }
     return t0;
   }
+  const _seenEye = new THREE.Vector3();
   YX.seen = function (o) {
     if (!o || o.dead || !o.box || !o.holder) return false;
     const inB = YX.insideOf ? YX.insideOf() : null, ro = YX.roomOf(o);
     if (o === inB) return true; if (inB ? ro !== inB.id : ro != null) return false; // walls: indoors only this room, outdoors nothing that is inside a building
-    camera.updateMatrixWorld(); _pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); _fr.setFromProjectionMatrix(_pm);
+    const cam = YX.activeCamera();
+    if (!(renderer && renderer.xr && renderer.xr.isPresenting)) cam.updateMatrixWorld();
+    _pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); _fr.setFromProjectionMatrix(_pm);
     o.holder.updateMatrixWorld(true); _wb.copy(o.box).applyMatrix4(o.holder.matrixWorld); if (!_fr.intersectsBox(_wb)) return false;
     if (inB) return true;
-    const P = camera.position, cx = (_wb.min.x + _wb.max.x) / 2, cz = (_wb.min.z + _wb.max.z) / 2;
+    const P = YX.eyeWorldPos(_seenEye), cx = (_wb.min.x + _wb.max.x) / 2, cz = (_wb.min.z + _wb.max.z) / 2;
     for (const py of [(_wb.min.y + _wb.max.y) / 2, _wb.max.y - 0.05]) { // its middle or its top must have a clear line to the eye
       const dx = cx - P.x, dy = py - P.y, dz = cz - P.z, L = Math.hypot(dx, dy, dz) || 0.01, dir = { x: dx / L, y: dy / L, z: dz / L }; let hid = false;
       for (const b of W.objs.values()) { if (b === o || b.dead || !b.box || b.attach || (o.attach && o.attach.to === b.id)) continue; const bd = YX.defOf(b); if (!bd || bd.cls !== 'building' || bd.solid === false) continue; const t = walled(b, bd) ? wallsT(b, P, dir, L) : rayBox(b, P, dir, L); if (t >= 0 && t < L - 0.3) { hid = true; break; } }
@@ -908,15 +937,30 @@
   const _dir = new THREE.Vector3(), _m4 = new THREE.Matrix4();
   /* where a line of sight really meets a thing: its own surfaces, not the box round it. A rover on a hillside stands inside the hill's box, a person on a porch inside the house's,
      and a box says nothing about the gaps between a rover's legs. So boxes only choose who is worth asking; the surfaces answer. */
-  const _rc = new THREE.Raycaster(), _rh = [], _rd = new THREE.Vector3(), _rr = new THREE.Vector3(), _ru = new THREE.Vector3(); _rc.layers.enableAll();
+  const _rc = new THREE.Raycaster(), _rh = [], _rd = new THREE.Vector3(), _rr = new THREE.Vector3(), _ru = new THREE.Vector3(), _aimEye = new THREE.Vector3(), _meshesTmp = []; _rc.layers.enableAll();
   function meshT(o, P, dir) {
-    if (!o.mesh) return -1; _rc.ray.origin.copy(P); _rc.ray.direction.copy(dir); _rc.near = 0.05; _rc.far = 175; _rc.camera = camera; _rh.length = 0;
-    try { o.mesh.updateWorldMatrix(true, true); _rc.intersectObject(o.mesh, true, _rh); } catch (e) { return -1; } // (a thing moved this frame has not been drawn yet: its matrices are brought up to date here)
+    if (!o.mesh) return -1; _rc.ray.origin.copy(P); _rc.ray.direction.copy(dir); _rc.near = 0.05; _rc.far = 175; _rc.camera = YX.activeCamera(); _rh.length = 0; _meshesTmp.length = 0;
+    try {
+      o.mesh.updateWorldMatrix(true, true);
+      // CRITICAL for WebXR: ONLY raycast visible physical Meshes (skipping THREE.Sprite halos that throw without non-XR camera!)
+      o.mesh.traverse((c) => { if (c.isMesh && c.visible && !c.userData?.nonPhysical) _meshesTmp.push(c); });
+      if (_meshesTmp.length) _rc.intersectObjects(_meshesTmp, false, _rh);
+    } catch (e) { return -1; }
     for (const h of _rh) if (h.object.isMesh && h.object.visible) return h.distance; return -1;
   }
   const terrainLike = (o, def) => !!def && (def.flat || def.cls === 'ground' || o.type === 'hill' || (def.solid === false && Math.max(o.foot ? o.foot[0] : 0, o.foot ? o.foot[1] : 0) > 8)); // what things stand on: it is meant only when nothing else is
   function updateAim() {
-    const P = camera.position; camera.getWorldDirection(_dir);
+    if (renderer && renderer.xr && renderer.xr.isPresenting && YX.vr && YX.vr.isHoveringMenu && YX.vr.isHoveringMenu()) return;
+    let P;
+    const vrRay = (renderer && renderer.xr && renderer.xr.isPresenting && YX.vr && YX.vr.getAimRay) ? YX.vr.getAimRay() : null;
+    if (vrRay) {
+      P = vrRay.origin;
+      _dir.copy(vrRay.direction);
+    } else {
+      const cam = YX.activeCamera();
+      P = YX.eyeWorldPos(_aimEye);
+      cam.getWorldDirection(_dir);
+    }
     let best = null, bt = 1e9, bestFlat = null, bft = 1e9, cone = null, cb = 0.9975, mag = null, magS = 1, magT = 0, soft = null, st = 1e9, who = null, wt = 1e9; const cands = [];
     const inB = YX.insideOf ? YX.insideOf() : null; // indoors: the room's contents, then the building itself; outdoors: nothing that is inside a building
     for (const o of W.objs.values()) {
@@ -1080,7 +1124,8 @@
       const fx = { o, dead: false,
         set(t2) { if (fx.dead || t2 === text) return; text = t2; scene.remove(lbl); YX.disposeGroup(lbl); lbl = mk(text); scene.add(lbl); },
         stop() { if (fx.dead) return; fx.dead = true; tw.kill(); if (r.group.parent) r.group.parent.remove(r.group); YX.disposeGroup(r.group); scene.remove(lbl); YX.disposeGroup(lbl); if (o.wk === fx) o.wk = null; } };
-      const tw = YX.tween(1e7, () => { if (o.dead) { fx.stop(); return; } YX.applyAnims(r.anims, W.time, 0.016, 0); lbl.position.set(o.x, o.y + o.size[1] + 0.75, o.z); lbl.rotation.y = Math.atan2(camera.position.x - o.x, camera.position.z - o.z); lbl.visible = !cine.active; }, { ease: YX.ease.lin });
+      const _fxEye = new THREE.Vector3();
+      const tw = YX.tween(1e7, () => { if (o.dead) { fx.stop(); return; } YX.applyAnims(r.anims, W.time, 0.016, 0); YX.eyeWorldPos(_fxEye); lbl.position.set(o.x, o.y + o.size[1] + 0.75, o.z); lbl.rotation.y = Math.atan2(_fxEye.x - o.x, _fxEye.z - o.z); lbl.visible = !cine.active; }, { ease: YX.ease.lin });
       o.wk = fx; return fx;
     },
     flash(o, color, dur) { if (!o || !o.box) return; const ls = new THREE.LineSegments(YX.edgeGeom, new THREE.LineBasicMaterial({ color: color || 0xe0533a, transparent: true, opacity: 1, depthTest: false, fog: false })); ls.matrixAutoUpdate = false; ls.renderOrder = 60; ls.layers.set(2); scene.add(ls); const m = new THREE.Matrix4(); YX.tween(dur || 0.9, (k) => { if (o.dead) { ls.visible = false; return; } const b = o.box, g = 0.12 + k * 0.3; o.holder.updateMatrix(); m.makeScale(b.max.x - b.min.x + g, b.max.y - b.min.y + g, b.max.z - b.min.z + g).setPosition((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2); ls.matrix.multiplyMatrices(o.holder.matrix, m); ls.matrixWorldNeedsUpdate = true; ls.material.opacity = 1 - k; }, { ease: YX.ease.lin, done: () => { scene.remove(ls); ls.material.dispose(); } }); },
@@ -1091,10 +1136,14 @@
   YX.stats = { fps: 60, calls: 0, tris: 0 };
   YX.afterRender = null;
   YX.frame = function (now) {
-    const dt = Math.min(0.05, last ? (now - last) / 1000 : 0.016); last = now; W.time += dt; frameNo++;
+    const rawDt = last ? (now - last) / 1000 : 0.016;
+    const dt = rawDt > 0 && rawDt < 0.5 ? Math.min(0.05, rawDt) : 0.016;
+    last = now; W.time += dt; frameNo++;
+    const inXR = !!(renderer && renderer.xr && renderer.xr.isPresenting);
     YX.updateTweens(dt);
+    if (YX.vr && YX.vr.beforeFrame) YX.vr.beforeFrame(dt);
     updatePlayer(dt);
-    if (W.grabbed) { const g = W.grabbed, P = W.player, a = P.yaw + (W.grabA || 0), d = W.grabD || 8; g.x = P.x - Math.sin(a) * d; g.z = P.z - Math.cos(a) * d; syncHolder(g); if (g.kids.size) updateKids(g); }
+    if (W.grabbed && !(YX.vr && YX.vr.isGrabbing && YX.vr.isGrabbing())) { const g = W.grabbed, P = W.player, a = P.yaw + (W.grabA || 0), d = W.grabD || 8; g.x = P.x - Math.sin(a) * d; g.z = P.z - Math.cos(a) * d; syncHolder(g); if (g.kids.size) updateKids(g); }
     const t = W.time, P = W.player;
     for (const o of W.objs.values()) {
       if (o.motion && o.motion !== 'none') updateMotion(o, dt, t);
@@ -1104,10 +1153,18 @@
     if (YX.onFrame) YX.onFrame(dt);
     applyEnv(dt);
     if (++aimSkip % 2 === 0) updateAim();
+    if (YX.vr && YX.vr.afterAim) YX.vr.afterAim(dt);
+    if (YX.spatialAudio && YX.spatialAudio.update) YX.spatialAudio.update(dt);
     lampT -= dt; if (lampT <= 0) { lampT = 0.4; assignLights(); }
-    renderer.shadowMap.needsUpdate = true; renderer.info.reset();
+    renderer.shadowMap.needsUpdate = !inXR || (frameNo % 2 === 0); renderer.info.reset();
     if (YX.afterRender || YX.film) aimBox.visible = false;
-    if (YX.rigFrame && YX.rigFrame(renderer, scene, camera)) { /* three cameras filming: they fill the frame side by side */ }
+    if (inXR) {
+      // Ensure both Quest stereo eyes have layers 0, 1, 2 enabled (sky, stars, moon, rain, snow, signs, UI!)
+      YX.activeCamera();
+      if (clay) { scene.overrideMaterial = clayMat; renderer.render(scene, camera); scene.overrideMaterial = null; }
+      else renderer.render(scene, camera);
+    }
+    else if (YX.rigFrame && YX.rigFrame(renderer, scene, camera)) { /* three cameras filming: they fill the frame side by side */ }
     else if (clay) {
       renderer.autoClear = true; camera.layers.set(1); renderer.render(scene, camera);
       renderer.autoClear = false; camera.layers.set(0); scene.overrideMaterial = clayMat; renderer.render(scene, camera); scene.overrideMaterial = null;

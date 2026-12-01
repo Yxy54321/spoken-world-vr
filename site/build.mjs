@@ -21,10 +21,15 @@ function patch(file, pairs) {
   writeFileSync(p, s);
 }
 
-// the only change to the page itself: the Gemini host loads first. Its wording and its video model reach the page through the host (app/js/host.js).
+// the only change to the page itself: the Gemini host loads first, and cache-busting tags keep Meta Quest Browser fresh.
+const vTag = encodeURIComponent(build.replace(/[^0-9a-zA-Z]+/g, ''));
 patch('index.html', [
-  ['<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js">', '<script>window.SW_BUILD=' + JSON.stringify(build) + ';</script>\n<script src="js/gemini.js"></script>\n<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js">'],
+  ['<script src="js/three.r128.min.js">', '<script>window.SW_BUILD=' + JSON.stringify(build) + ';</script>\n<script src="js/gemini.js?v=' + vTag + '"></script>\n<script src="js/three.r128.min.js">'],
+  ['<script src="js/spatial_audio.js">', '<script src="js/spatial_audio.js?v=' + vTag + '">'],
+  ['<script src="js/vr.js">', '<script src="js/vr.js?v=' + vTag + '">'],
 ]);
+// GitHub Pages static marker so files/folders are served cleanly with zero Jekyll processing
+writeFileSync(join(out, '.nojekyll'), '');
 // which build this is: an open tab asks now and then, and says so when the files on the server are newer than the page it is running
 writeFileSync(join(out, 'version.json'), JSON.stringify({ build }));
 console.log('built', out, '· build', build);

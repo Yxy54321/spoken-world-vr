@@ -43,7 +43,7 @@
   YX.post = {
     on: !off, strength: 1, grade: 1, rebuild() { W0 = 0; },
     render(R, scene, camera, tile) { // tile {w,h}: one picture of several side by side; the caller has set the viewport (and scissor) it lands in
-      if (!this.on || bad || !R.capabilities.isWebGL2 || (YX.quality && YX.quality() === 'low')) return false;
+      if (!this.on || bad || (R.xr && R.xr.isPresenting) || !R.capabilities.isWebGL2 || (YX.quality && YX.quality() === 'low')) return false;
       try {
         if (!tile) R.getDrawingBufferSize(size); const w = Math.round(tile ? tile.w : size.x), h = Math.round(tile ? tile.h : size.y); if (w < 8 || h < 8) return false; if (w !== W0 || h !== H0) build(w, h);
         const g = Math.max(0, Math.min(1, YX.glowLevel || 0)); // 0 by day, 1 at night

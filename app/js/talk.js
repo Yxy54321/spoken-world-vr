@@ -59,7 +59,7 @@
   const bubble = document.createElement('div'); bubble.id = 'npcBubble'; bubble.innerHTML = '<b></b><span></span>'; document.body.appendChild(bubble);
   const pill = document.createElement('div'); pill.id = 'talkPill'; pill.className = 'glass'; pill.innerHTML = '<i></i><b></b><span></span><button type="button"></button>'; document.body.appendChild(pill);
   let bub = null; // { o, until }
-  function say(o, text, hold) { const who = whoIs(o); bubble.children[0].textContent = who.n; bubble.children[1].textContent = text; bub = { o, until: now() + (hold || Math.max(3200, 1200 + text.length * 70)) }; bubble.classList.add('on'); place(); }
+  function say(o, text, hold) { const who = whoIs(o); const dur = hold || Math.max(3200, 1200 + text.length * 70); bubble.children[0].textContent = who.n; bubble.children[1].textContent = text; bub = { o, until: now() + dur }; bubble.classList.add('on'); place(); if (hooks.onNpcSay) try { hooks.onNpcSay(o, who.n, text, dur); } catch (e) {} }
   const _v = new THREE.Vector3();
   // a bubble belongs over the speaker's head, but never on top of the interface: it is fitted into what is left of the screen once every panel, pill, chip and label on it has been set aside
   const UI_SEL = '.glass, #chips > *, #bar .hint, #log > *, #spell, #aimLabel, #toasts > *'; let obs = [], obsT = -1e9;
@@ -70,7 +70,7 @@
     for (let pass = 0; pass < 6; pass++) { let hit = null; for (const r of P) if (L < r.right + G && L + w > r.left - G && T < r.bottom + G && T + h > r.top - G) { hit = r; break; } if (!hit) break;
       const c = [[L, hit.bottom + G], [L, hit.top - G - h], [hit.left - G - w, T], [hit.right + G, T]].filter((q) => q[0] >= M && q[1] >= M && q[0] + w <= W0 - M && q[1] + h <= H0 - M).sort((p, q) => Math.abs(p[0] - L) + Math.abs(p[1] - T) - Math.abs(q[0] - L) - Math.abs(q[1] - T)); if (!c.length) break; L = c[0][0]; T = c[0][1]; }
     return [L, T]; }
-  function place() { if (!bub) return; const o = bub.o, cam = YX.three.camera; if (!o || o.dead || now() > bub.until) { bub = null; bubble.classList.remove('on'); return; } _v.set(o.x, o.y + (o.size ? o.size[1] : 1.8) + 0.3, o.z).project(cam); if (_v.z > 1 || _v.z < -1) { bubble.style.opacity = 0; return; } bubble.style.opacity = '';
+  function place() { if (!bub) return; if (YX.three && YX.three.renderer && YX.three.renderer.xr && YX.three.renderer.xr.isPresenting) { bubble.classList.remove('on'); return; } const o = bub.o, cam = YX.three.camera; if (!o || o.dead || now() > bub.until) { bub = null; bubble.classList.remove('on'); return; } _v.set(o.x, o.y + (o.size ? o.size[1] : 1.8) + 0.3, o.z).project(cam); if (_v.z > 1 || _v.z < -1) { bubble.style.opacity = 0; return; } bubble.style.opacity = '';
     const ax = (_v.x * 0.5 + 0.5) * innerWidth, ay = (-_v.y * 0.5 + 0.5) * innerHeight - 11, w = bubble.offsetWidth, h = bubble.offsetHeight, q = fit(ax, ay, w, h);
     bubble.style.left = Math.round(q[0]) + 'px'; bubble.style.top = Math.round(q[1]) + 'px'; bubble.style.setProperty('--tx', Math.round(Math.max(24, Math.min(w - 24, ax - q[0]))) + 'px'); bubble.classList.toggle('loose', Math.abs(q[1] + h - ay) > 26 || ax < q[0] + 6 || ax > q[0] + w - 6); } // the little tail points at the head only while the bubble really is above it
 
