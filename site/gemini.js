@@ -18,10 +18,10 @@
 
   const PROVIDERS = {
     deepseek: {
-      id: 'deepseek', label: 'DeepSeek', short: 'DeepSeek', kind: 'openai',
+      id: 'deepseek', label: 'DeepSeek (V4.1 Flash)', short: 'DeepSeek V4.1', kind: 'openai',
       baseUrl: 'https://api.deepseek.com',
-      model: 'deepseek-chat',
-      modelHint: 'deepseek-chat / deepseek-reasoner',
+      model: 'deepseek-flash',
+      modelHint: 'deepseek-flash (V4.1 Flash) / deepseek-v4-pro',
       keyUrl: 'https://platform.deepseek.com/api_keys',
       keyPlaceholder: 'sk-...',
     },
@@ -68,7 +68,7 @@
     custom: {
       id: 'custom', label: '自定义 OpenAI 兼容 / Custom', short: 'Custom', kind: 'openai',
       baseUrl: 'https://api.deepseek.com',
-      model: 'deepseek-chat',
+      model: 'deepseek-flash',
       modelHint: '任意模型名 / model id',
       keyUrl: 'https://platform.deepseek.com/api_keys',
       keyPlaceholder: 'sk-...',
@@ -76,7 +76,9 @@
   };
 
   const CFG_KEY = 'sw.ai.cfg.v1';
+  const MANUAL_KEY = 'sw.ai.manual.v1';
   const LEGACY_SK = 'sw.gemini.key';
+  const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
   const zh = (() => {
     try {
       const p = JSON.parse(localStorage.getItem('yanchu.prefs.v2') || '{}');
@@ -134,7 +136,9 @@
     } catch (e) {}
   }
 
-  // Load saved config (priority: URL hash shortcut -> sessionStorage -> localStorage -> legacy Gemini key)
+  // Load saved config (priority: URL hash -> local .env on localhost unless manually switched -> sessionStorage -> localStorage -> legacy Gemini key)
+  let hasHashKey = false;
+  let storedCfg = null;
   (function loadInitialCfg() {
     try {
       const h = (location.hash || '').replace(/^#/, '');
@@ -151,6 +155,8 @@
             baseUrl: (ps.get('base') || ps.get('baseUrl') || meta.baseUrl).trim(),
             model: (ps.get('model') || meta.model).trim(),
           }, true);
+          hasHashKey = true;
+          try { sessionStorage.setItem(MANUAL_KEY, '1'); } catch (e) {}
           try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
           return;
         }
@@ -161,14 +167,19 @@
       const raw = sessionStorage.getItem(CFG_KEY) || localStorage.getItem(CFG_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (parsed && parsed.key) { applyCfg(parsed); return; }
+        if (parsed && parsed.key) storedCfg = parsed;
       }
     } catch (e) {}
 
-    try {
-      const oldKey = sessionStorage.getItem(LEGACY_SK) || localStorage.getItem(LEGACY_SK) || '';
-      if (oldKey) applyCfg({ provider: 'gemini', key: oldKey, baseUrl: GEMINI_API, model: 'gemini-4-hydrogen' });
-    } catch (e) {}
+    if (!storedCfg) {
+      try {
+        const oldKey = sessionStorage.getItem(LEGACY_SK) || localStorage.getItem(LEGACY_SK) || '';
+        if (oldKey) storedCfg = { provider: 'gemini', key: oldKey, baseUrl: GEMINI_API, model: 'gemini-4-hydrogen' };
+      } catch (e) {}
+    }
+
+    const preferEnv = local && !hasHashKey && !(() => { try { return !!sessionStorage.getItem(MANUAL_KEY); } catch (e) { return false; } })();
+    if (storedCfg && !preferEnv) applyCfg(storedCfg);
   })();
 
   let keyOk = null;
@@ -340,7 +351,7 @@
 
     const doFetch = (withMax) => {
       const body = { model, messages, stream: true };
-      if (withMax) body.max_tokens = 8192; // Safe max output for deepseek-chat (8K cap) & most OpenAI-compatible models
+      if (withMax) body.max_tokens = /^deepseek-(flash|v4)/i.test(model) ? 32768 : 8192;
       return fetch(chatUrl(cfg.baseUrl), { method: 'POST', headers, body: JSON.stringify(body), signal: opts.signal });
     };
 
@@ -815,6 +826,7 @@
       if (bad) { $q('.kerr').textContent = bad; return; }
 
       applyCfg(next, rem.checked);
+      try { sessionStorage.setItem(MANUAL_KEY, '1'); } catch (e) {}
       g.remove();
       keyOk(cfg);
       const run = pending, was = demo;
@@ -888,7 +900,6 @@
   }
 
   // Local computer (.env via node site/serve.js): supports DEEPSEEK_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, etc.
-  const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
   async function localKey() {
     try {
       const r = await fetch('/__key', { cache: 'no-store' });
@@ -935,8 +946,15 @@
 
   const boot = () => {
     if (!cfg.key) {
-      if (local) localKey().then((ok) => { if (!ok) askKey(); else keyChip(); });
-      else askKey();
+      if (local) {
+        localKey().then((ok) => {
+          if (ok) { keyChip(); return; }
+          if (storedCfg && storedCfg.key) { applyCfg(storedCfg); keyOk(cfg); keyChip(); return; }
+          askKey();
+        });
+      } else {
+        askKey();
+      }
     }
     keyChip(); buildWatch(); countVisits();
   };

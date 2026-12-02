@@ -21,7 +21,7 @@ Your API key stays strictly inside your browser (`localStorage` / `sessionStorag
 
 | Provider | Default Model | Default Base URL | Voice Input |
 |---|---|---|---|
-| **DeepSeek** | `deepseek-chat` *(or `deepseek-reasoner`)* | `https://api.deepseek.com` | Browser Web Speech API |
+| **DeepSeek (V4.1 Flash)** | `deepseek-flash` *(or `deepseek-v4-pro`)* | `https://api.deepseek.com` | Browser Web Speech API |
 | **Google Gemini** | `gemini-4-hydrogen` | `generativelanguage.googleapis.com` | Gemini 3.5 Transcribe Live *(+ Gemini Omni video)* |
 | **OpenAI** | `gpt-4o-mini` *(or `gpt-4o`, `gpt-4.1`)* | `https://api.openai.com/v1` | Browser Web Speech API |
 | **OpenRouter** | `deepseek/deepseek-chat-v3-0324` | `https://openrouter.ai/api/v1` | Browser Web Speech API |
@@ -40,7 +40,7 @@ Optionally create a `.env` file in `site/.env` or the repo root (git-ignored) wi
 ```env
 DEEPSEEK_API_KEY=sk-...
 # or GEMINI_API_KEY=AIza... / OPENAI_API_KEY=sk-... / OPENROUTER_API_KEY=...
-# Optional overrides: SW_PROVIDER=deepseek  SW_MODEL=deepseek-chat  SW_BASE_URL=...
+# Optional overrides: SW_PROVIDER=deepseek  SW_MODEL=deepseek-flash  SW_BASE_URL=...
 ```
 
 Then build & run locally:
