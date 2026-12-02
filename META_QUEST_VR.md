@@ -1,6 +1,6 @@
 # Spoken World VR — Meta Quest WebXR Edition
 
-Forked & adapted from [ryannli/spoken-world](https://github.com/ryannli/spoken-world) (Apache-2.0) to run natively inside **Meta Quest Browser (WebXR `immersive-vr`)** with 6-DoF laser aiming, voice-to-world spells, 6-DoF object grabbing, 3D spatial UI, and real-time procedural 3D HRTF spatial audio.
+Forked & adapted from [ryannli/spoken-world](https://github.com/ryannli/spoken-world) (Apache-2.0) to run natively inside **Meta Quest Browser (WebXR `immersive-vr`)** with 6-DoF laser aiming, voice-to-world spells, 6-DoF object grabbing, 3D spatial UI, real-time procedural 3D HRTF spatial audio, and **multi-provider AI API support (DeepSeek, Google Gemini, OpenAI, OpenRouter, SiliconFlow, Qwen / DashScope, or any OpenAI-compatible endpoint)**.
 
 ## Meta Quest Controls
 
@@ -15,12 +15,35 @@ Forked & adapted from [ryannli/spoken-world](https://github.com/ryannli/spoken-w
 | **Left `X` Button** | Undo last spoken command |
 | **Left `Y` Button** | Toggle / re-summon the **3D Floating Spatial VR Menu** |
 
-## Voice & Gemini API Key in Quest
+## Multi-Provider AI APIs (DeepSeek, Gemini, OpenAI, Custom...)
 
-- **Free Preview Mode (No API key needed):** Includes a Web Speech API voice fallback + 8 one-click instant spells on the 3D VR Menu (`Make Taller`, `Add Café`, `Cherry Trees`, `Add Pond`, `Sunset`, `Rainy Night`, `Snow`, `Zero Gravity`).
-- **Full AI Mode (Gemini API Key):** Paste your Gemini API key in the dialog before tapping **ENTER VR** (check *Remember on this device*), or open once with `#key=YOUR_GEMINI_KEY` in the URL hash (it is saved locally and stripped from the address bar immediately). Unlocks Gemini 4 Hydrogen (invent any 3D object, plan whole scenes, chat with NPCs) + Gemini 3.5 Transcribe Live voice.
+Your API key stays strictly inside your browser (`localStorage` / `sessionStorage`) and calls your chosen provider directly — no proxy server required.
+
+| Provider | Default Model | Default Base URL | Voice Input |
+|---|---|---|---|
+| **DeepSeek** | `deepseek-chat` *(or `deepseek-reasoner`)* | `https://api.deepseek.com` | Browser Web Speech API |
+| **Google Gemini** | `gemini-4-hydrogen` | `generativelanguage.googleapis.com` | Gemini 3.5 Transcribe Live *(+ Gemini Omni video)* |
+| **OpenAI** | `gpt-4o-mini` *(or `gpt-4o`, `gpt-4.1`)* | `https://api.openai.com/v1` | Browser Web Speech API |
+| **OpenRouter** | `deepseek/deepseek-chat-v3-0324` | `https://openrouter.ai/api/v1` | Browser Web Speech API |
+| **SiliconFlow (硅基流动)** | `deepseek-ai/DeepSeek-V3` | `https://api.siliconflow.cn/v1` | Browser Web Speech API |
+| **DashScope / Qwen (阿里云百炼)** | `qwen-plus` | `https://dashscope.aliyuncs.com/compatible-mode/v1` | Browser Web Speech API |
+| **Custom OpenAI-Compatible** | Any model ID | Any CORS-enabled `/v1` URL | Browser Web Speech API |
+
+- **Free Preview Mode (No API key needed):** Includes browser Web Speech API fallback + 8 one-click instant spells on the 3D VR Menu (`Make Taller`, `Add Café`, `Cherry Trees`, `Add Pond`, `Sunset`, `Rainy Night`, `Snow`, `Zero Gravity`).
+- **Meta Quest Quick-Key URL Hash:** Avoid typing long keys on the VR keyboard — open the page once with `#provider=deepseek&key=sk-YOUR_KEY` (or `#provider=openai&key=sk-...&model=gpt-4o`, `#key=AIza...` for Gemini). It saves locally and immediately strips the hash from the address bar.
+- **In-World Switcher:** Click the top bar **`AI · <Provider>`** button anytime to switch providers or models without losing your town.
 
 ## Local Build & Run
+
+Optionally create a `.env` file in `site/.env` or the repo root (git-ignored) with any of:
+
+```env
+DEEPSEEK_API_KEY=sk-...
+# or GEMINI_API_KEY=AIza... / OPENAI_API_KEY=sk-... / OPENROUTER_API_KEY=...
+# Optional overrides: SW_PROVIDER=deepseek  SW_MODEL=deepseek-chat  SW_BASE_URL=...
+```
+
+Then build & run locally:
 
 ```sh
 node site/build.mjs

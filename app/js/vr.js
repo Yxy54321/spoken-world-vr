@@ -411,7 +411,10 @@
 
     ctx.fillStyle = '#cbd5e1';
     ctx.font = '22px monospace';
-    const aiTag = vs.hasAI ? 'Gemini AI' : T('预览(本地指令)', 'Preview(Local)');
+    const hostCfg = window.SW_HOST && SW_HOST.getConfig ? SW_HOST.getConfig() : null;
+    const aiTag = vs.hasAI
+      ? (hostCfg && hostCfg.label ? `${hostCfg.label} (${hostCfg.model || 'AI'})` : 'AI Ready')
+      : T('预览(本地指令)', 'Preview(Local)');
     const vTag = vs.ready ? (vs.mode === 'live' ? 'Live ON' : T('语音就绪', 'Voice Ready')) : T('仅点击指令', 'Tap Spells');
     ctx.fillText(`${YX.clock(en.time)} · ${YX.wxName(W.env.weather)} · ${W.objs.size} objs · ${YX.stats.fps}fps`, 16, 80);
 
@@ -774,7 +777,7 @@
         T('欢迎进入 言出法随 VR！', 'Welcome to Spoken World VR!'),
         vs.ready
           ? T('指向任意物体，按住右柄 A 或扳机说话，松开即变！', 'Point at anything, hold Right A or Trigger & speak!')
-          : T('用激光点击左侧 3D 菜单施法，或填入 Gemini Key 解锁完整语音！', 'Point & click spells on the 3D menu, or add a Gemini key for full voice!'),
+          : T('用激光点击左侧 3D 菜单施法，或退出 VR 填入 DeepSeek / Gemini 等 Key 解锁完整 AI！', 'Point & click spells on the 3D menu, or add a DeepSeek / Gemini / OpenAI key for full AI!'),
         'ok',
         6500
       );
