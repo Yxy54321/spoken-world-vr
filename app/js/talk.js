@@ -6,10 +6,11 @@
 (function () {
   'use strict';
   const YX = window.YX, W = YX.world, M = YX.mind, T = YX.T, hooks = YX.hooks, G = YX.GEN, $ = (id) => document.getElementById(id), now = () => performance.now();
-  // what people say is read in a bubble; the browser's synthetic voice is off unless asked for (stored under a new name, so an old saved 'on' does not bring it back)
-  const PKEY = 'yanchu.talk.v1'; let S = { speak: false, greet: true }; try { Object.assign(S, JSON.parse(localStorage.getItem(PKEY) || '{}')); } catch (e) {}
+  // Realistic 3D English NPC voices are enabled by default (powered by YX.npcVoice + YX.spatialAudio HRTF)
+  const PKEY = 'yanchu.talk.v2'; let S = { speak: true, greet: true, enAudio: true }; try { Object.assign(S, JSON.parse(localStorage.getItem(PKEY) || '{}')); } catch (e) {}
   const save = () => { try { localStorage.setItem(PKEY, JSON.stringify(S)); } catch (e) {} };
-  const isPerson = (o) => !!o && !o.dead && o.type === 'person', zh = () => YX.lang === 'zh';
+  const isPerson = (o) => !!o && !o.dead && o.type === 'person', zh = () => YX.lang === 'zh', enNpc = () => S.enAudio !== false;
+  if (YX.npcVoice && YX.npcVoice.setSpeakingEnabledFn) YX.npcVoice.setSpeakingEnabledFn(() => !!S.speak);
 
   /* ---------- who somebody is ---------- */
   const NAMES = { en: ['Maya', 'Tom', 'Rosa', 'Eli', 'Nora', 'Sam', 'Ivy', 'Hugo', 'Lena', 'Otis', 'Mina', 'Jack', 'Ada', 'Leo', 'Greta', 'Ben', 'Clara', 'Finn', 'June', 'Walt'], zh: ['小满', '阿杰', '春燕', '大刘', '晓雯', '老周', '一诺', '建国', '美玲', '阿福', '思雨', '志强', '秀兰', '小北', '婉清', '阿明', '晴晴', '国栋', '念念', '老陈'] };
@@ -20,22 +21,25 @@
   const nearest = (o, pred, max) => { let best = null, bd = max; for (const k of W.objs.values()) { if (k === o || k.dead || !pred(k)) continue; const d = Math.hypot(k.x - o.x, k.z - o.z); if (d < bd) { bd = d; best = k; } } return best; };
   const lab = (o) => (o ? (o.name || (o.params && o.params.name) || YX.labelOf(YX.defOf(o)) || o.type) : '');
   function whoIs(o) {
-    if (o.params._who && o.params._who.n) return o.params._who;
-    const L = zh() ? 'zh' : 'en', k = L === 'zh' ? 1 : 0, R = YX.rng(((o.seed || o.id) ^ 0x51ed) >>> 0), pick = (a) => a[Math.floor(R() * a.length)], kid = o.params.age === 'child';
+    if (o.params._who && o.params._who.n && (!enNpc() || o.params._who.l === 'en')) return o.params._who;
+    const useEn = enNpc() || !zh(), L = useEn ? 'en' : 'zh', R = YX.rng(((o.seed || o.id) ^ 0x51ed) >>> 0), pick = (a) => a[Math.floor(R() * a.length)], kid = o.params.age === 'child';
     const par = o.attach ? W.objs.get(o.attach.to) : null, room = YX.roomOf && YX.roomOf(o) != null ? W.objs.get(YX.roomOf(o)) : null;
     const stall = nearest(o, (x) => x.type === 'stall', 2.4), cart = nearest(o, (x) => x.type === 'cart', 2.6), home = nearest(o, (x) => x.type === 'house', 400);
+    const Ltx = (zhS, enS) => (useEn ? enS : T(zhS, enS));
     let role;
-    if (kid) role = par && (par.type === 'slide' || par.type === 'swing') ? T('一个正在玩' + lab(par) + '的小孩', 'a kid playing on the ' + lab(par).toLowerCase()) : nearest(o, (x) => x.type === 'sandbox', 3) ? T('一个在沙坑里挖沙子的小孩', 'a kid digging in the sandbox') : T('镇上的小孩', 'a kid from the town');
-    else if (stall && (o.z - stall.z) * Math.cos(stall.rot) + (o.x - stall.x) * Math.sin(stall.rot) < 0) role = T('在集市摆摊卖' + (GOODS[stall.params.goods] || GOODS.fruit)[1] + '的摊主', 'a stallholder who sells ' + (GOODS[stall.params.goods] || GOODS.fruit)[0] + ' at the market');
-    else if (cart) role = T('卖冰淇淋的小贩', 'the ice-cream seller');
-    else if (room && (room.type === 'shop' || room.type === 'cafe')) role = nearest(o, (x) => x.type === 'counter', 2.2) ? T('“' + lab(room) + '”的店主', 'the keeper of the ' + lab(room) + ' shop') : T('在“' + lab(room) + '”里逛的客人', 'a customer in the ' + lab(room) + ' shop');
-    else if (nearest(o, (x) => x.type === 'pier', 7)) role = T('在栈桥上钓鱼的人', 'an angler fishing off the pier');
-    else if (nearest(o, (x) => x.type === 'campfire', 5)) role = T('在林边露营的旅人', 'a traveller camping at the edge of the woods');
-    else if (nearest(o, (x) => x.type === 'barn' || x.type === 'field', 16)) role = T('种这片地的农夫', 'the farmer who works these fields');
-    else if (stall) role = T('来集市买东西的镇民', 'a townsperson shopping at the market');
+    if (kid) role = par && (par.type === 'slide' || par.type === 'swing') ? Ltx('一个正在玩' + lab(par) + '的小孩', 'a kid playing on the ' + lab(par).toLowerCase()) : nearest(o, (x) => x.type === 'sandbox', 3) ? Ltx('一个在沙坑里挖沙子的小孩', 'a kid digging in the sandbox') : Ltx('镇上的小孩', 'a kid from the town');
+    else if (stall && (o.z - stall.z) * Math.cos(stall.rot) + (o.x - stall.x) * Math.sin(stall.rot) < 0) role = Ltx('在集市摆摊卖' + (GOODS[stall.params.goods] || GOODS.fruit)[1] + '的摊主', 'a stallholder who sells ' + (GOODS[stall.params.goods] || GOODS.fruit)[0] + ' at the market');
+    else if (cart) role = Ltx('卖冰淇淋的小贩', 'the ice-cream seller');
+    else if (room && (room.type === 'shop' || room.type === 'cafe')) role = nearest(o, (x) => x.type === 'counter', 2.2) ? Ltx('“' + lab(room) + '”的店主', 'the keeper of the ' + lab(room) + ' shop') : Ltx('在“' + lab(room) + '”里逛的客人', 'a customer in the ' + lab(room) + ' shop');
+    else if (nearest(o, (x) => x.type === 'pier', 7)) role = Ltx('在栈桥上钓鱼的人', 'an angler fishing off the pier');
+    else if (nearest(o, (x) => x.type === 'campfire', 5)) role = Ltx('在林边露营的旅人', 'a traveller camping at the edge of the woods');
+    else if (nearest(o, (x) => x.type === 'barn' || x.type === 'field', 16)) role = Ltx('种这片地的农夫', 'the farmer who works these fields');
+    else if (stall) role = Ltx('来集市买东西的镇民', 'a townsperson shopping at the market');
     else role = pick(JOBS[L]);
-    const who = { n: pick(kid ? KIDS[L] : NAMES[L]), r: role, h: home ? T('住在', 'lives in ') + T('', 'the ') + lab(home) + ' #' + home.id + T('', '') : '', q: pick(QUIRKS[L]), l: L };
-    o.params._who = who; if (!o.name) o.name = who.n; YX.markDirty(); return who;
+    const pool = kid ? KIDS[L] : NAMES[L], idx = Math.floor(R() * pool.length);
+    const g = kid ? (idx % 2 === 1 ? 'f' : 'm') : (idx % 2 === 0 ? 'f' : 'm');
+    const who = { n: pool[idx], en: (kid ? KIDS.en : NAMES.en)[idx], g, r: role, h: home ? Ltx('住在', 'lives in the ') + lab(home) + ' #' + home.id : '', q: pick(QUIRKS[L]), l: L };
+    o.params._who = who; o.name = who.n; YX.markDirty(); return who;
   }
   YX.whoIs = whoIs;
 
@@ -45,13 +49,24 @@
   hooks.afterCommand = function (text, ops, msgs, view) { try { events.push({ t: Date.now(), x: view ? view.x : 0, z: view ? view.z : 0, said: String(text || '').slice(0, 90), did: (msgs || []).join('; ').slice(0, 140), env: (ops || []).some((o) => o && (o.op === 'env' || o.op === 'plan')) }); if (events.length > 40) events.shift(); } catch (e) {} if (finish0) finish0.apply(this, arguments); };
   const seenBy = (o) => events.filter((e) => e.env || Math.hypot(e.x - o.x, e.z - o.z) < 60).slice(-5);
 
-  /* ---------- voice ---------- */
-  function speak(text, o) {
-    try { if (!S.speak || !window.speechSynthesis || !text) return; if ($('live') && $('live').getAttribute('aria-pressed') === 'true') return; // with the microphone always open they would hear themselves
-      const u = new SpeechSynthesisUtterance(text), lang = /[一-鿿]/.test(text) ? 'zh' : 'en', vs = speechSynthesis.getVoices().filter((v) => v.lang && v.lang.toLowerCase().startsWith(lang)), R = YX.rng(((o.seed || o.id) ^ 0x7a11) >>> 0);
-      if (vs.length) u.voice = vs[Math.floor(R() * vs.length)]; u.lang = lang === 'zh' ? 'zh-CN' : 'en-US'; u.pitch = o.params.age === 'child' ? 1.6 : 0.75 + R() * 0.6; u.rate = 1.03; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) {}
+  /* ---------- voice (3D HRTF realistic neural English speech via YX.npcVoice) ---------- */
+  function extendBubble(o, ms) {
+    if (bub && bub.o === o && ms > 0) bub.until = Math.max(bub.until, now() + ms + 900);
   }
-  const hush = () => { try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch (e) {} };
+  function speak(text, o) {
+    try {
+      if (!S.speak || !text || text === '…') return;
+      if ($('live') && $('live').getAttribute('aria-pressed') === 'true') return; // with the microphone always open they would hear themselves
+      if (YX.npcVoice && YX.npcVoice.speak) {
+        YX.npcVoice.speak(text, o, { onDuration: (ms) => extendBubble(o, ms) });
+        return;
+      }
+      if (!window.speechSynthesis) return;
+      const u = new SpeechSynthesisUtterance(text), lang = /[一-鿿]/.test(text) ? 'zh' : 'en', vs = speechSynthesis.getVoices().filter((v) => v.lang && v.lang.toLowerCase().startsWith(lang)), R = YX.rng(((o.seed || o.id) ^ 0x7a11) >>> 0);
+      if (vs.length) u.voice = vs[Math.floor(R() * vs.length)]; u.lang = lang === 'zh' ? 'zh-CN' : 'en-US'; u.pitch = o.params.age === 'child' ? 1.6 : 0.75 + R() * 0.6; u.rate = 1.03; speechSynthesis.cancel(); speechSynthesis.speak(u);
+    } catch (e) {}
+  }
+  const hush = () => { try { if (YX.npcVoice && YX.npcVoice.stop) YX.npcVoice.stop(); if (window.speechSynthesis) speechSynthesis.cancel(); } catch (e) {} };
 
   /* ---------- on screen: a bubble over the head, a line at the bottom, a pill at the top ---------- */
   // what a person says is the thing to read in that moment, so the bubble is sized from the screen (about 20 px of text on a 1280-wide window, never under 15) and everything in it follows the text size
@@ -116,7 +131,7 @@
     return base + (gest ? T('，' + gest + '（会一直这样，直到你选 {"do":"still"}）', ', ' + gest + ' (you keep doing it until you choose {"do":"still"})') : '') + ((o.params._when || []).length ? T('。你答应过：' + o.params._when.map((r) => r.what).join('；'), '. You promised: ' + o.params._when.map((r) => r.what).join('; ')) : '');
   }
   function prompt(o, text, saw) {
-    const who = whoIs(o), E = W.env, mem = (o.params._mem || []).slice(-6), ev = seenBy(o), doing = bodyNow(o), en = !zh(), far = farNamed(o, text);
+    const who = whoIs(o), E = W.env, mem = (o.params._mem || []).slice(-6), ev = seenBy(o), doing = bodyNow(o), en = enNpc() || !zh(), far = farNamed(o, text);
     if (en) return 'You are ' + who.n + ', ' + who.r + (o.params.age === 'child' ? ' (about seven years old)' : '') + ', in a small town. ' + (who.h ? who.n + ' ' + who.h + '. ' : '') + 'Personality: ' + who.q + '.\nA stranger has walked up to you. Strange things happen around this stranger: when they speak, the world changes (houses grow, weather turns, things appear). You have noticed, and you have feelings about it.\n'
       + 'Now: ' + YX.clock(E.time) + ', weather ' + E.weather + '. You are ' + doing + '. Around you: ' + (around(o) || 'open ground') + '.\n'
       + (far ? 'Further away in town, the things the stranger names: ' + far + '. You know the town well: you can walk to any of these.\n' : '')
@@ -124,7 +139,7 @@
       + (mem.length ? 'What the two of you said before:\n' + mem.join('\n') + '\n' : 'You have not spoken with this stranger before.\n')
       + (saw ? 'Just now, in the middle of your conversation, the stranger turned and said to the air: "' + clip(saw.said, 200) + '" and it happened in front of you: ' + (saw.did || 'the world changed') + '. React to what you just saw, as ' + who.n + ' would.\n' : text ? 'The stranger says: "' + clip(text, 300) + '"\n' : (talk.how === 'hail' ? 'The stranger has just beckoned you over, and you are walking up to them. ' : 'The stranger has just walked up and is looking at you. ') + 'Greet them the way ' + who.n + ' would, and mention one concrete thing about your day or this place.\n')
       + (followers.has(o.id) ? 'Right now you are FOLLOWING the stranger around, because they asked you to earlier.\n' : '')
-      + 'Answer in exactly two lines.\nLine 1: what ' + who.n + ' says out loud: one or two short spoken sentences, in the language the stranger used' + (text ? '' : ' (English)') + ', in character, no narration, no quotation marks, no emoji. Use what is really around you and what really happened; do not invent places that are not listed.\n'
+      + 'Answer in exactly two lines.\nLine 1: what ' + who.n + ' says out loud: one or two short, vivid, natural spoken sentences in idiomatic English' + (text ? ' (even if the stranger spoke another language, understand them and reply aloud in natural English)' : '') + ', in character, no narration, no quotation marks, no emoji. Use what is really around you and what really happened; do not invent places that are not listed.\n'
       + 'Line 2: what ' + who.n + ' does now, as JSON, ALWAYS present: {"do":"none"} | {"do":"walk","to":"#ID of a listed thing"} | {"do":"come"} (walk up to the stranger) | {"do":"follow"} (keep walking along with the stranger) | {"do":"stay"} (stop following, stay where you are) | {"do":"sit"} | {"do":"stand"} | {"do":"wave"} | {"do":"cheer"} | {"do":"still"} (stop waving or cheering, arms down) | {"do":"when","near":"bus" or "#ID","within":12,"then":["wave",{"do":"walk","to":"it"}],"say":"There it is!"} (wait until that comes close to you, then do it; instead of near: "weather":"rain" or "time":"18:30") | {"do":"bye"} (the conversation is over).\nIf the stranger asks you to do something later or when something happens, line 2 is a when rule, and line 1 says you will.\n'
       + 'What you say and what you do must agree: if you say you will stop following or leave them alone, line 2 must be {"do":"stay"}; if you agree to come along, it must be {"do":"follow"}.';
     return '你是' + who.n + '，' + who.r + (o.params.age === 'child' ? '（大约七岁）' : '') + '，住在一个小镇上。' + (who.h ? who.n + who.h + '。' : '') + '性格：' + who.q + '。\n一个陌生人走到你面前。这个陌生人身边总有怪事：他一开口，世界就变（房子变高、天气突变、东西凭空出现）。你注意到了，也有自己的感受。\n'
@@ -174,7 +189,7 @@
         if (now() - r.t0 > 900000) { o.params._when = o.params._when.filter((x) => x !== r); continue; }
         const st = ruleState(o, r); if (!(st.on && !r.was)) { r.was = st.on; continue; }
         o.params._when = o.params._when.filter((x) => x !== r);
-        if (r.say) say(o, r.say, 4200);
+        if (r.say) { say(o, r.say, 4200); speak(r.say, o); }
         for (const x of r.then) { const q = typeof x === 'string' ? { do: x } : x || {}; let name = String(q.do || q.op || '').toLowerCase(); if (name === 'walk' && (q.to === 'it' || q.to == null) && st.it) q.to = '#' + st.it.id; const f = DO[name]; const op = f ? f(q) : null; if (op) act(o, op); }
         const m = (o.params._mem = o.params._mem || []); m.push(T('（' + whoIs(o).n + '照约定做了：' + r.what + '）', '(' + whoIs(o).n + ' kept the promise: ' + r.what + ')')); while (m.length > 8) m.shift(); YX.markDirty();
       }
@@ -186,12 +201,43 @@
   async function ask(o, text, saw) {
     const who = whoIs(o), my = ++talk.n, e = { id: 'npc' + (++seq), text: saw ? T(who.n + ' 看见了', who.n + ' saw that') : text ? who.n + ' ← ' + text : T('和 ' + who.n + ' 搭话', 'Walk up to ' + who.n), tier: 'talk', status: 'run', msgs: [], t0: now(), ms: 0 }; talk.last = now();
     if (talk.ctl) { try { talk.ctl.abort(); } catch (x) {} } const ctl = (talk.ctl = new AbortController()); hush(); face(o); say(o, '…', 20000); if (hooks.log) hooks.log(e);
-    const done = (line, ops, status) => { if (my !== talk.n) return; say(o, line); speak(line, o); e.status = status || 'ok'; e.ms = Math.round(now() - e.t0); e.msgs = [who.n + ': ' + line]; if (hooks.log) hooks.log(e); if (status !== 'fail') { const mem = (o.params._mem = o.params._mem || []); mem.push((saw ? T('（陌生人说“', '(the stranger said "') + clip(saw.said, 80) + T('”，它就发生了）', '" and it happened)') + '\n' : text ? T('陌生人：', 'Stranger: ') + clip(text, 120) + '\n' : '') + who.n + T('：', ': ') + clip(line, 160)); while (mem.length > 8) mem.shift(); YX.markDirty(); } for (const op of ops || []) act(o, op); if (text && BYE.test(text) && !(ops || []).some((p) => p.op === 'bye')) act(o, { op: 'bye' }); };
+    let vStream = null;
+    const done = (line, ops, status, streamed) => {
+      if (my !== talk.n) { if (vStream) vStream.cancel(); return; }
+      say(o, line);
+      if (streamed && vStream) vStream.finish(line);
+      else { if (vStream) vStream.cancel(); speak(line, o); }
+      e.status = status || 'ok'; e.ms = Math.round(now() - e.t0); e.msgs = [who.n + ': ' + line]; if (hooks.log) hooks.log(e);
+      if (status !== 'fail') { const mem = (o.params._mem = o.params._mem || []); mem.push((saw ? T('（陌生人说“', '(the stranger said "') + clip(saw.said, 80) + T('”，它就发生了）', '" and it happened)') + '\n' : text ? T('陌生人：', 'Stranger: ') + clip(text, 120) + '\n' : '') + who.n + T('：', ': ') + clip(line, 160)); while (mem.length > 8) mem.shift(); YX.markDirty(); }
+      for (const op of ops || []) act(o, op);
+      if (text && BYE.test(text) && !(ops || []).some((p) => p.op === 'bye')) act(o, { op: 'bye' });
+    };
     if (!M.sample && !saw && !(text && BYE.test(text))) YX.needAI('talk', text || '');
-    if (!M.sample) return done(text && BYE.test(text) ? T('回头见！', 'See you around!') : T('（' + who.n + '朝你点点头。AI 没有连接，镇上的人现在只会打招呼。）', '(' + who.n + ' nods at you. The AI is not connected, so people can only greet you for now.)'), [], 'fail');
-    try { const res = await M.sample(prompt(o, text, saw), { modelTier: 'quick', cache: false, signal: ctl.signal, onText: (u) => { if (my === talk.n) { const p = parse(u.text); if (p.say) say(o, p.say, 20000); } } }); const p = parse(res.text); if (text && followers.has(o.id) && !p.ops.some((q) => q.op === 'stay' || q.op === 'follow' || q.op === 'bye')) { try { const chk = await M.sample('A stranger asked ' + who.n + ' earlier to follow them, and ' + who.n + ' has been following.\nNow the stranger said: "' + clip(text, 200) + '"\n' + who.n + ' answered: "' + clip(p.say, 200) + '"\nAfter this exchange, should ' + who.n + ' keep following the stranger? Answer with one word: yes or no.', { modelTier: 'quick', cache: false, signal: ctl.signal }); if (/^\W*(no|不|否)/i.test(String(chk.text || '').trim())) p.ops.push({ op: 'stay' }); } catch (x) {} } done(p.say || T('嗯…', 'Hm…'), p.ops); }
-    catch (x) { if (my === talk.n && !(x && x.name === 'AbortError')) done(T('（没听清，再说一遍？）', '(Sorry, say that again?)'), [], 'fail'); }
-    finally { if (talk.ctl === ctl) talk.ctl = null; }
+    if (!M.sample) return done(text && BYE.test(text) ? 'See you around!' : ('Hey there! I am ' + who.n + '. Connect an AI key whenever you want to have a real chat.'), [], 'fail');
+    vStream = (S.speak && YX.npcVoice && YX.npcVoice.beginStream) ? YX.npcVoice.beginStream(o, { onDuration: (ms) => extendBubble(o, ms) }) : null;
+    try {
+      const res = await M.sample(prompt(o, text, saw), {
+        modelTier: 'quick', cache: false, signal: ctl.signal,
+        onText: (u) => {
+          if (my === talk.n) {
+            const p = parse(u.text);
+            if (p.say) {
+              say(o, p.say, 20000);
+              // Pipelined low-latency TTS: starts synthesizing Sentence 1 while Sentence 2 & Line 2 JSON are still streaming!
+              if (vStream) vStream.update(p.say);
+            }
+          }
+        },
+      });
+      const p = parse(res.text);
+      if (text && followers.has(o.id) && !p.ops.some((q) => q.op === 'stay' || q.op === 'follow' || q.op === 'bye')) {
+        try { const chk = await M.sample('A stranger asked ' + who.n + ' earlier to follow them, and ' + who.n + ' has been following.\nNow the stranger said: "' + clip(text, 200) + '"\n' + who.n + ' answered: "' + clip(p.say, 200) + '"\nAfter this exchange, should ' + who.n + ' keep following the stranger? Answer with one word: yes or no.', { modelTier: 'quick', cache: false, signal: ctl.signal }); if (/^\W*(no|不|否)/i.test(String(chk.text || '').trim())) p.ops.push({ op: 'stay' }); } catch (x) {}
+      }
+      done(p.say || 'Hmm, let me think about that.', p.ops, 'ok', true);
+    } catch (x) {
+      if (vStream) vStream.cancel();
+      if (my === talk.n && !(x && x.name === 'AbortError')) done('Sorry, could you say that again?', [], 'fail');
+    } finally { if (talk.ctl === ctl) talk.ctl = null; }
   }
 
   /* ---------- click somebody: they come over and talk ---------- */
@@ -268,15 +314,15 @@
   const HELLO = { en: { any: ['Morning!', 'Hello there.', 'Lovely day, isn\'t it?', 'Oh, hello!', 'Nice to see a new face.'], vend: ['Fresh today, have a look!', 'Best in town, come and see!', 'Can I interest you in something?'], kid: ['Hi! Watch this!', 'Wanna play?', 'Hello, mister stranger!'], night: ['Evening.', 'Out late, are we?'], snow: ['Brr, where did this snow come from?'], rain: ['Did you bring this rain with you?'] }, zh: { any: ['早啊！', '你好呀。', '今天天气真不错。', '哎，你好！', '生面孔啊，欢迎。'], vend: ['今天刚到的，来看看！', '镇上最好的，过来瞧瞧！', '要不要带点回去？'], kid: ['嗨！看我的！', '一起玩吗？', '陌生人你好！'], night: ['晚上好。', '这么晚还在外面呀？'], snow: ['嘶，这雪是哪儿来的？'], rain: ['这雨是你带来的吧？'] } };
   let greetAt = 0, acc = 0, lastHello = null; const greeted = new Map();
   function turnTo(o) { if (!o.attach) { const m = o.motion; if (m === 'wander') { o.motion = 'none'; o.ms = null; setTimeout(() => { if (!o.dead && talk.id !== o.id && o.motion === 'none' && !o.attach) { o.motion = m; YX.initMotion(o); } }, 5200); } face(o); } }
-  function greet(o) { const who = whoIs(o), L = HELLO[zh() ? 'zh' : 'en'], E = W.env, t = E.time, pool = E.weather === 'snow' ? L.snow : E.weather === 'rain' || E.weather === 'storm' ? L.rain : o.params.age === 'child' ? L.kid : /stall|sell|seller|摊|卖/.test(who.r) ? L.vend : t > 19.5 || t < 5.5 ? L.night : L.any, line = pool[Math.floor(Math.random() * pool.length)];
-    turnTo(o); say(o, line, 3600); speak(line, o); lastHello = { id: o.id, t: now() }; }
+  function greet(o) { const who = whoIs(o), L = HELLO[enNpc() || !zh() ? 'en' : 'zh'], E = W.env, t = E.time, pool = E.weather === 'snow' ? L.snow : E.weather === 'rain' || E.weather === 'storm' ? L.rain : o.params.age === 'child' ? L.kid : /stall|sell|seller|摊|卖/.test(who.r) ? L.vend : t > 19.5 || t < 5.5 ? L.night : L.any, line = pool[Math.floor(Math.random() * pool.length)];
+    turnTo(o); say(o, line, 4200); speak(line, o); lastHello = { id: o.id, t: now() }; }
   // with the model connected, what they call out is their own: who they are, what they are doing, what they have seen you do
-  async function remark(o) { const who = whoIs(o), E = W.env, ev = seenBy(o), mem = (o.params._mem || []).slice(-3), doing = o.attach ? T('待在 ', 'at the ') + lab(W.objs.get(o.attach.to)) : o.params.pose === 'sit' ? T('坐着', 'sitting') : o.motion === 'wander' ? T('在散步', 'out for a walk') : T('站着', 'standing');
+  async function remark(o) { const who = whoIs(o), E = W.env, ev = seenBy(o), mem = (o.params._mem || []).slice(-3), useEn = enNpc() || !zh(), doing = o.attach ? (useEn ? 'at the ' : T('待在 ', 'at the ')) + lab(W.objs.get(o.attach.to)) : o.params.pose === 'sit' ? (useEn ? 'sitting' : T('坐着', 'sitting')) : o.motion === 'wander' ? (useEn ? 'out for a walk' : T('在散步', 'out for a walk')) : (useEn ? 'standing' : T('站着', 'standing'));
     turnTo(o); say(o, '…', 7000); lastHello = { id: o.id, t: now() };
-    const q = zh() ? '你是' + who.n + '，' + who.r + (o.params.age === 'child' ? '（大约七岁）' : '') + '，住在一个小镇上。性格：' + who.q + '。\n现在：' + YX.clock(E.time) + '，天气' + YX.wxName(E.weather) + '。你正' + doing + '。你周围有：' + (around(o) || '一片空地') + '。\n' + (ev.length ? '最近那个陌生人开口时你看到的事：' + ev.map((e) => '“' + e.said + '”→' + (e.did || '有东西变了')).join(' | ') + '\n' : '') + (mem.length ? '你们之前说过的话：\n' + mem.join('\n') + '\n' : '') + '那个一开口世界就会变的陌生人，此刻正从你身边走过。用' + who.n + '的口吻朝他喊一句：一句简短的口语——打个招呼，或者说说你正在做的事、周围的东西、你看到他做过的事。用中文。不要旁白，不要引号，不要表情符号。只输出这一句话。'
-      : 'You are ' + who.n + ', ' + who.r + (o.params.age === 'child' ? ' (about seven years old)' : '') + ', in a small town. Personality: ' + who.q + '.\nNow: ' + YX.clock(E.time) + ', weather ' + E.weather + '. You are ' + doing + '. Around you: ' + (around(o) || 'open ground') + '.\n' + (ev.length ? 'What you saw happen lately when the stranger spoke: ' + ev.map((e) => '"' + e.said + '" -> ' + (e.did || 'something changed')).join(' | ') + '\n' : '') + (mem.length ? 'What the two of you said before:\n' + mem.join('\n') + '\n' : '') + 'The stranger around whom the world changes when they speak is walking past you right now. Call out to them as ' + who.n + ' would: one short spoken sentence — a greeting, or a remark about what you are doing, what is around you, or what you saw them do. In English. No narration, no quotation marks, no emoji. Output only that sentence.';
+    const q = !useEn ? '你是' + who.n + '，' + who.r + (o.params.age === 'child' ? '（大约七岁）' : '') + '，住在一个小镇上。性格：' + who.q + '。\n现在：' + YX.clock(E.time) + '，天气' + YX.wxName(E.weather) + '。你正' + doing + '。你周围有：' + (around(o) || '一片空地') + '。\n' + (ev.length ? '最近那个陌生人开口时你看到的事：' + ev.map((e) => '“' + e.said + '”→' + (e.did || '有东西变了')).join(' | ') + '\n' : '') + (mem.length ? '你们之前说过的话：\n' + mem.join('\n') + '\n' : '') + '那个一开口世界就会变的陌生人，此刻正从你身边走过。用' + who.n + '的口吻朝他喊一句：一句简短的口语——打个招呼，或者说说你正在做的事、周围的东西、你看到他做过的事。用中文。不要旁白，不要引号，不要表情符号。只输出这一句话。'
+      : 'You are ' + who.n + ', ' + who.r + (o.params.age === 'child' ? ' (about seven years old)' : '') + ', in a small town. Personality: ' + who.q + '.\nNow: ' + YX.clock(E.time) + ', weather ' + E.weather + '. You are ' + doing + '. Around you: ' + (around(o) || 'open ground') + '.\n' + (ev.length ? 'What you saw happen lately when the stranger spoke: ' + ev.map((e) => '"' + e.said + '" -> ' + (e.did || 'something changed')).join(' | ') + '\n' : '') + (mem.length ? 'What the two of you said before:\n' + mem.join('\n') + '\n' : '') + 'The stranger around whom the world changes when they speak is walking past you right now. Call out to them as ' + who.n + ' would: one short, natural spoken sentence — a greeting, or a remark about what you are doing, what is around you, or what you saw them do. In natural conversational English. No narration, no quotation marks, no emoji. Output only that sentence.';
     try { const res = await M.sample(q, { modelTier: 'quick', cache: false }); if (o.dead || talk.id != null) return; const line = clip(String(res.text || '').split(/\n+/).map((x) => x.trim()).filter((x) => x && x[0] !== '{')[0] || '', 160).replace(/^["“”']+|["“”']+$/g, ''); if (!line) return greet(o);
-      say(o, line, 5200); speak(line, o); lastHello = { id: o.id, t: now() }; const m = (o.params._mem = o.params._mem || []); m.push(T('（陌生人路过时，' + who.n + '喊了一句）', '(' + who.n + ' called out as the stranger walked past) ') + who.n + T('：', ': ') + line); while (m.length > 8) m.shift(); YX.markDirty();
+      say(o, line, 5600); speak(line, o); lastHello = { id: o.id, t: now() }; const m = (o.params._mem = o.params._mem || []); m.push(T('（陌生人路过时，' + who.n + '喊了一句）', '(' + who.n + ' called out as the stranger walked past) ') + who.n + T('：', ': ') + line); while (m.length > 8) m.shift(); YX.markDirty();
     } catch (e) { if (!o.dead && talk.id == null) greet(o); } }
   const frame0 = YX.onFrame;
   YX.onFrame = function (dt) {
@@ -291,6 +337,6 @@
   };
 
   /* ---------- settings: two switches next to the others ---------- */
-  try { const row = $('physBtn') && $('physBtn').parentNode; if (row) { const mk = (key, zhT, enT) => { const b = document.createElement('button'); b.className = 'sbtn'; b.type = 'button'; const paint = () => { b.setAttribute('aria-pressed', String(!!S[key])); b.textContent = T(zhT, enT); }; b.onclick = () => { S[key] = !S[key]; save(); paint(); if (!S.speak) hush(); }; paint(); row.appendChild(b); return paint; }; const p1 = mk('speak', '人物出声说话（合成语音）', 'People speak aloud (synthetic voice)'), p2 = mk('greet', '路过时打招呼', 'People greet you'); const ui0 = hooks.ui; hooks.ui = function () { if (ui0) ui0.apply(this, arguments); p1(); p2(); paintPill(); }; } } catch (e) {}
+  try { const row = $('physBtn') && $('physBtn').parentNode; if (row) { const mk = (key, zhT, enT) => { const b = document.createElement('button'); b.className = 'sbtn'; b.type = 'button'; const paint = () => { b.setAttribute('aria-pressed', String(!!S[key])); b.textContent = T(zhT, enT); }; b.onclick = () => { S[key] = !S[key]; save(); paint(); if (!S.speak) hush(); }; paint(); row.appendChild(b); return paint; }; const p1 = mk('speak', 'NPC 真人英语语音', 'NPC Realistic English Voice'), p2 = mk('greet', '路过时打招呼', 'People greet you'); const ui0 = hooks.ui; hooks.ui = function () { if (ui0) ui0.apply(this, arguments); p1(); p2(); paintPill(); }; } } catch (e) {}
   window.addEventListener('keydown', (e) => { if (e.code === 'Escape' && talk.id != null) end(); else if (e.code === 'Space' && !e.repeat) hush(); }); // when the player starts to speak, whoever was speaking stops, so the microphone hears only the player
 })();

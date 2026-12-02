@@ -8,8 +8,7 @@
 //   SILICONFLOW_API_KEY=sk-...       (SiliconFlow 硅基流动)
 //   DASHSCOPE_API_KEY=sk-...         (DashScope / Qwen 阿里云百炼)
 //   Optional overrides: SW_PROVIDER, SW_BASE_URL, SW_MODEL, SW_API_KEY
-// Put any of those in a .env file next to this script or in the repo root (or SW_ENV_FILE).
-// The key is served only to this server's own localhost page and never printed.
+// Also serves pre-warmed local 44.1 kHz neural English NPC TTS at POST /__tts when @huggingface/transformers is installed.
 const http = require('http'), fs = require('fs'), path = require('path'), os = require('os');
 const ROOT = fs.existsSync(path.join(__dirname, 'index.html')) ? __dirname : path.join(__dirname, 'dist'), PORT = +process.env.PORT || 8080;
 const ENVS = [
@@ -73,14 +72,68 @@ function findKey() { // -> { key, provider, baseUrl, model, from } or null
   return null;
 }
 
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mp4': 'video/mp4', '.webm': 'video/webm', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg' };
+/* ---------- optional local neural TTS (site/tts.mjs) ---------- */
+let ttsMod = null;
+const ttsBoot = import('./tts.mjs')
+  .then((m) => { ttsMod = m; m.initLocalTts().catch(() => {}); return m; })
+  .catch(() => null);
+
+function readJsonBody(req, limitBytes) {
+  return new Promise((res, rej) => {
+    let body = '', len = 0;
+    req.on('data', (c) => {
+      len += c.length;
+      if (len > (limitBytes || 16384)) { rej(new Error('body too large')); req.destroy(); return; }
+      body += c;
+    });
+    req.on('end', () => { try { res(JSON.parse(body || '{}')); } catch (e) { rej(e); } });
+    req.on('error', rej);
+  });
+}
+
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mp4': 'video/mp4', '.webm': 'video/webm', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.wav': 'audio/wav' };
 const HOSTS = new Set(['localhost:' + PORT, '127.0.0.1:' + PORT, '[::1]:' + PORT]);
-http.createServer((q, r) => {
+function isLocalReq(q) {
+  const site = q.headers['sec-fetch-site'];
+  return HOSTS.has(String(q.headers.host || '').toLowerCase()) && (!site || site === 'same-origin');
+}
+
+http.createServer(async (q, r) => {
   let p = decodeURIComponent(q.url.split('?')[0]);
   if (p === '/__key') { // only for this server's own page: the right Host (no other name pointed at this machine), and not a request made by another site
-    const site = q.headers['sec-fetch-site'], ok = HOSTS.has(String(q.headers.host || '').toLowerCase()) && (!site || site === 'same-origin') && !q.headers.origin, k = ok ? findKey() : null;
+    const ok = isLocalReq(q) && !q.headers.origin, k = ok ? findKey() : null;
     r.writeHead(ok ? 200 : 403, { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
     r.end(JSON.stringify(k ? { key: k.key, provider: k.provider, baseUrl: k.baseUrl || undefined, model: k.model || undefined } : {}));
+    return;
+  }
+  if (p === '/__tts/status') {
+    if (!isLocalReq(q)) { r.writeHead(403); r.end('forbidden'); return; }
+    await ttsBoot;
+    const st = ttsMod ? ttsMod.getTtsStatus() : { available: false, ready: false };
+    r.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+    r.end(JSON.stringify(st));
+    return;
+  }
+  if (p === '/__tts' && q.method === 'POST') {
+    if (!isLocalReq(q)) { r.writeHead(403); r.end('forbidden'); return; }
+    await ttsBoot;
+    if (!ttsMod) { r.writeHead(503); r.end('local TTS unavailable'); return; }
+    try {
+      const payload = await readJsonBody(q, 16384);
+      const out = await ttsMod.synthesizeWav(payload || {});
+      r.writeHead(200, {
+        'content-type': 'audio/wav',
+        'content-length': out.wav.length,
+        'cache-control': 'no-store',
+        'x-tts-ms': String(out.ms),
+        'x-tts-cached': out.cached ? '1' : '0',
+        'x-tts-voice': out.voice,
+      });
+      r.end(out.wav);
+    } catch (e) {
+      r.writeHead(500, { 'content-type': 'application/json' });
+      r.end(JSON.stringify({ error: String((e && e.message) || e) }));
+    }
     return;
   }
   if (p === '/') p = '/index.html';

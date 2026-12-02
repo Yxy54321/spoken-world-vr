@@ -1,0 +1,12 @@
+{
+  "name": "spoken-world-vr",
+  "private": true,
+  "description": "Spoken World VR (Meta Quest WebXR + Multi-Provider AI + 3D Spatial Realistic English NPC Audio)",
+  "scripts": {
+    "build": "node site/build.mjs",
+    "start": "node site/serve.js"
+  },
+  "optionalDependencies": {
+    "@huggingface/transformers": "^4.3.2"
+  }
+}

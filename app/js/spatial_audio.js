@@ -28,6 +28,8 @@
       this._birdT = 2.5;
       this._thunderT = 6;
       this._landmarks = { fountain: null, pond: null, campfire: null, vehicle: null, bird: null };
+      this._npcSpeech = null; // { obj, src, panner, gain, token }
+      this._speechSeq = 0;
       this._bindUnlock();
       this._hookEngine();
     }
@@ -252,14 +254,100 @@
         if (sfx0) sfx0(name);
       };
 
-      // Gentle 3D spatialized chime when a townsperson speaks in VR!
+      // Gentle 3D spatialized chime when a townsperson speaks (skipped when realistic neural voice is active)
       const npc0 = YX.hooks.onNpcSay;
       YX.hooks.onNpcSay = (o, name, text, dur) => {
         if (npc0) try { npc0(o, name, text, dur); } catch (e) {}
+        if (YX.npcVoice && YX.npcVoice.isSpeakingEnabled && YX.npcVoice.isSpeakingEnabled()) return;
         if (o && text && text !== '…' && this.ctx && this.ctx.state === 'running' && !this.muted) {
           const base = o.params && o.params.age === 'child' ? 760 : 480 + ((o.id * 53) % 190);
           this.playTone([o.x, o.y + (o.size ? o.size[1] : 1.7), o.z], { freq: base, slideTo: base * 1.18, duration: 0.11, volume: 0.09, type: 'sine', refDistance: 2.5 });
         }
+      };
+    }
+
+    async decodeAudio(arrayBuffer) {
+      if (!this.unlock() || !this.ctx) return null;
+      // Slice copy because decodeAudioData detaches the passed ArrayBuffer
+      const copy = arrayBuffer.slice ? arrayBuffer.slice(0) : arrayBuffer;
+      return await this.ctx.decodeAudioData(copy);
+    }
+
+    stopNpcAudio() {
+      this._speechSeq++;
+      const cur = this._npcSpeech;
+      if (!cur) return;
+      this._npcSpeech = null;
+      try {
+        if (this.ctx && cur.gain) {
+          const t = this.ctx.currentTime;
+          cur.gain.gain.cancelScheduledValues(t);
+          cur.gain.gain.setValueAtTime(Math.max(0.0001, cur.gain.gain.value), t);
+          cur.gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.03);
+        }
+        setTimeout(() => {
+          try { cur.src.stop(); } catch (e) {}
+          try { cur.src.disconnect(); } catch (e) {}
+          try { cur.gain.disconnect(); } catch (e) {}
+          try { if (cur.panner) cur.panner.disconnect(); } catch (e) {}
+        }, 35);
+      } catch (e) {}
+      if (cur.resolve) cur.resolve();
+    }
+
+    async playNpcAudio(obj, data, opt) {
+      opt = opt || {};
+      if (this.muted) return { duration: 0, done: Promise.resolve(), stop: () => {} };
+      if (!this.unlock() || !this.ctx) return { duration: 0, done: Promise.resolve(), stop: () => {} };
+      if (this.ctx.state === 'suspended') {
+        try { await this.ctx.resume(); } catch (e) {}
+      }
+      const token = ++this._speechSeq;
+      let buf = data;
+      if (!(data instanceof AudioBuffer)) {
+        buf = await this.decodeAudio(data);
+      }
+      if (!buf || token !== this._speechSeq) return { duration: 0, done: Promise.resolve(), stop: () => {} };
+
+      this.stopNpcAudio();
+
+      const headY = obj ? (obj.y + (obj.size ? obj.size[1] * 0.88 : 1.58)) : 1.58;
+      const panner = obj ? this._makePanner([obj.x, headY, obj.z], {
+        refDistance: 3.2,
+        maxDistance: 70,
+        rolloffFactor: 0.78,
+      }) : null;
+
+      const gain = this.ctx.createGain();
+      const vol = opt.volume != null ? opt.volume : 1.25;
+      const t0 = this.ctx.currentTime;
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.linearRampToValueAtTime(vol, t0 + 0.015);
+      gain.connect(panner || this.master);
+
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      const rate = opt.rate || 1.0;
+      src.playbackRate.value = rate;
+      src.connect(gain);
+
+      const duration = buf.duration / rate;
+      let resolveDone;
+      const done = new Promise((res) => { resolveDone = res; });
+      const rec = { obj, src, panner, gain, token, resolve: resolveDone };
+      this._npcSpeech = rec;
+
+      src.onended = () => {
+        if (this._npcSpeech === rec) this._npcSpeech = null;
+        try { src.disconnect(); gain.disconnect(); if (panner) panner.disconnect(); } catch (e) {}
+        resolveDone();
+      };
+      src.start(t0);
+
+      return {
+        duration,
+        done,
+        stop: () => { if (this._npcSpeech === rec) this.stopNpcAudio(); },
       };
     }
 
@@ -318,7 +406,14 @@
       if (!W) return;
       const E = W.env, P = W.player, t = W.time || 0;
       const indoors = !!(YX.insideOf && YX.insideOf());
-      const indoorAtten = indoors ? 0.28 : 1.0;
+      const speechDuck = this._npcSpeech ? 0.42 : 1.0;
+      const indoorAtten = (indoors ? 0.28 : 1.0) * speechDuck;
+
+      // Track speaking NPC live in 3D HRTF space every frame (even while they walk over to you!)
+      if (this._npcSpeech && this._npcSpeech.panner && this._npcSpeech.obj && !this._npcSpeech.obj.dead) {
+        const so = this._npcSpeech.obj;
+        this._setPannerPos(this._npcSpeech.panner, [so.x, so.y + (so.size ? so.size[1] * 0.88 : 1.58), so.z]);
+      }
 
       // Refresh nearest landmarks twice per second
       this._scanT -= dt;

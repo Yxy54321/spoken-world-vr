@@ -1,5 +1,6 @@
 node_modules/
 site/dist/
+site/.tts-cache/
 .env
 .env.*
 .DS_Store

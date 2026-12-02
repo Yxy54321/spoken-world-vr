@@ -620,6 +620,7 @@
     parallel: 6,
     access: { open: (q) => needKey(q) },
     getConfig: () => ({ provider: cfg.provider, label: providerMeta(cfg.provider).label, model: cfg.model, baseUrl: cfg.baseUrl, hasKey: !!cfg.key }),
+    getTtsCreds: () => (cfg.key && (cfg.provider === 'openai' || cfg.provider === 'gemini')) ? { provider: cfg.provider, key: cfg.key, baseUrl: cfg.baseUrl } : null,
     openSettings: () => askKey(),
     strings: {
       aiReady: ['AI 可用（支持 DeepSeek / Gemini / OpenAI 等）', 'AI available (DeepSeek / Gemini / OpenAI...)'],

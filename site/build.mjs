@@ -25,6 +25,8 @@ function patch(file, pairs) {
 const vTag = encodeURIComponent(build.replace(/[^0-9a-zA-Z]+/g, ''));
 patch('index.html', [
   ['<script src="js/three.r128.min.js">', '<script>window.SW_BUILD=' + JSON.stringify(build) + ';</script>\n<script src="js/gemini.js?v=' + vTag + '"></script>\n<script src="js/three.r128.min.js">'],
+  ['<script src="js/npc_voice.js">', '<script src="js/npc_voice.js?v=' + vTag + '">'],
+  ['<script src="js/talk.js">', '<script src="js/talk.js?v=' + vTag + '">'],
   ['<script src="js/spatial_audio.js">', '<script src="js/spatial_audio.js?v=' + vTag + '">'],
   ['<script src="js/vr.js">', '<script src="js/vr.js?v=' + vTag + '">'],
 ]);

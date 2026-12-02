@@ -31,7 +31,15 @@ Your API key stays strictly inside your browser (`localStorage` / `sessionStorag
 
 - **Free Preview Mode (No API key needed):** Includes browser Web Speech API fallback + 8 one-click instant spells on the 3D VR Menu (`Make Taller`, `Add Café`, `Cherry Trees`, `Add Pond`, `Sunset`, `Rainy Night`, `Snow`, `Zero Gravity`).
 - **Meta Quest Quick-Key URL Hash:** Avoid typing long keys on the VR keyboard — open the page once with `#provider=deepseek&key=sk-YOUR_KEY` (or `#provider=openai&key=sk-...&model=gpt-4o`, `#key=AIza...` for Gemini). It saves locally and immediately strips the hash from the address bar.
-- **In-World Switcher:** Click the top bar **`AI · <Provider>`** button anytime to switch providers or models without losing your town.
+- **In-World Switcher:** Click the top bar **`DeepSeek`** / **`AI Key`** button anytime to switch providers or models without losing your town.
+
+## Realistic 3D Spatial English NPC Voices
+
+Every townsperson has a persistent, gender- & age-matched realistic English voice played through **Web Audio HRTF 3D spatialization** pinned to their live 3D position (and streamed sentence-by-sentence while the LLM generates replies for ultra-low perceived latency):
+
+1. **Localhost (`node site/serve.js`):** Runs **Supertonic-TTS-ONNX (44.1 kHz)** on Metal WebGPU / ONNX Runtime at `POST /__tts` (10 voices `F1`–`F5` / `M1`–`M5`, ~630 ms synthesis on Apple M4, 0 ms LRU cache hits, $0 cost).
+2. **Cloud Low-Latency TTS (Meta Quest HTTPS):** Open **Settings → NPC 3D Realistic English Voice** (or pass `#tts=elevenlabs&ttsKey=...` / `#tts=openai&ttsKey=...`) to use **ElevenLabs Flash v2.5** (`eleven_flash_v2_5`), **OpenAI `gpt-4o-mini-tts`** (with per-character personality instructions), or **Google Gemini 2.5 Flash TTS**.
+3. **Zero-Key In-Browser Neural TTS:** On standalone HTTPS with no TTS key, automatically loads **Kokoro-82M** in a background Web Worker (`WebGPU` / `WASM`), with curated natural English system voice fallback while warming up.
 
 ## Local Build & Run
 
